@@ -1,0 +1,451 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.SignalR;
+
+namespace Monopoly5D
+{
+    internal sealed class SignalRGameHub : Hub
+    {
+        private sealed record ConnectionInfo(string SessionId, byte PlayerId, string PlayerName);
+        private sealed record LobbyConnectionInfo(string RoomCode, string ClientId);
+        private sealed record RunningGameInfo(string SessionId, string HostConnectionId, string SnapshotJson);
+
+        private static readonly ConcurrentDictionary<string, ConnectionInfo> Connections = [];
+        private static readonly ConcurrentDictionary<string, LobbyConnectionInfo> LobbyConnections = [];
+        private static readonly ConcurrentDictionary<string, string> LobbyRooms = [];
+        private static readonly ConcurrentDictionary<string, RunningGameInfo> RunningGames = [];
+
+        private static readonly JsonSerializerOptions SerializerOptions = new()
+        {
+            PropertyNameCaseInsensitive = true
+        };
+
+        public async Task JoinSession(string sessionId, byte playerId, string playerName)
+        {
+            sessionId = NormalizeSessionId(sessionId);
+            playerName = string.IsNullOrWhiteSpace(playerName) ? $"Player{playerId + 1}" : playerName.Trim();
+
+            byte[] currentPlayers = GetCurrentPlayers(sessionId);
+
+            bool firstConnectionForPlayer = !Connections.Values.Any(connection =>
+                connection.SessionId == sessionId && connection.PlayerId == playerId);
+
+            Connections[Context.ConnectionId] = new ConnectionInfo(sessionId, playerId, playerName);
+            await Groups.AddToGroupAsync(Context.ConnectionId, sessionId);
+            await Clients.Caller.SendAsync("SessionRoster", currentPlayers);
+
+            if (firstConnectionForPlayer)
+            {
+                await Clients.OthersInGroup(sessionId).SendAsync("PlayerJoined", playerId);
+            }
+        }
+
+        public async Task<byte> JoinSessionAuto(string sessionId, string playerName)
+        {
+            sessionId = NormalizeSessionId(sessionId);
+            byte[] currentPlayers = GetCurrentPlayers(sessionId);
+            if (currentPlayers.Length == 0)
+            {
+                throw new HubException("No hosted room is using that code.");
+            }
+
+            byte? assignedPlayerId = Enumerable.Range(1, 7)
+                .Select(static value => (byte)value)
+                .FirstOrDefault(playerId => !currentPlayers.Contains(playerId));
+            if (!assignedPlayerId.HasValue || assignedPlayerId.Value == 0)
+            {
+                throw new HubException("That room is full.");
+            }
+
+            byte playerId = assignedPlayerId.Value;
+            playerName = string.IsNullOrWhiteSpace(playerName) ? $"Player{playerId + 1}" : playerName.Trim();
+
+            Connections[Context.ConnectionId] = new ConnectionInfo(sessionId, playerId, playerName);
+            await Groups.AddToGroupAsync(Context.ConnectionId, sessionId);
+            await Clients.Caller.SendAsync("SessionRoster", currentPlayers);
+            await Clients.OthersInGroup(sessionId).SendAsync("PlayerJoined", playerId);
+            return playerId;
+        }
+
+        public Task RegisterRunningGame(string sessionId, string snapshotJson)
+        {
+            sessionId = NormalizeSessionId(sessionId);
+            OnlineRunningGameSnapshot snapshot = DeserializeRunningGameSnapshot(snapshotJson);
+            snapshot.SessionId = sessionId;
+            NormalizeLobbySlotsForRunningGame(snapshot);
+            snapshotJson = JsonSerializer.Serialize(snapshot, SerializerOptions);
+            RunningGames[sessionId] = new RunningGameInfo(sessionId, Context.ConnectionId, snapshotJson);
+            return Task.CompletedTask;
+        }
+
+        public Task<string> GetRunningGamesForClient(string clientId)
+        {
+            string normalizedClientId = clientId?.Trim() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(normalizedClientId))
+            {
+                return Task.FromResult("[]");
+            }
+
+            List<OnlineRunningGameSnapshot> games = [];
+            foreach ((string sessionId, RunningGameInfo gameInfo) in RunningGames.ToArray())
+            {
+                if (!Connections.ContainsKey(gameInfo.HostConnectionId))
+                {
+                    RunningGames.TryRemove(sessionId, out _);
+                    continue;
+                }
+
+                OnlineRunningGameSnapshot snapshot = DeserializeRunningGameSnapshot(gameInfo.SnapshotJson);
+                bool includesClient = snapshot.Slots.Any(slot =>
+                    slot.IsAssigned
+                    && OnlineClientIdMatches(slot.ClientId, normalizedClientId));
+                if (includesClient)
+                {
+                    games.Add(snapshot);
+                }
+            }
+
+            string json = JsonSerializer.Serialize(games, SerializerOptions);
+            return Task.FromResult(json);
+        }
+
+        public async Task RegisterLobbyRoom(string roomCode, string clientId, string snapshotJson)
+        {
+            roomCode = NormalizeSessionId(roomCode);
+            OnlineLobbySnapshot snapshot = DeserializeLobbySnapshot(snapshotJson);
+            NormalizeLobbySlots(snapshot);
+            snapshotJson = JsonSerializer.Serialize(snapshot, SerializerOptions);
+            LobbyRooms[roomCode] = snapshotJson;
+            LobbyConnections[Context.ConnectionId] = new LobbyConnectionInfo(roomCode, clientId);
+            await Groups.AddToGroupAsync(Context.ConnectionId, GetLobbyGroup(roomCode));
+            await Clients.Group(GetLobbyGroup(roomCode)).SendAsync("ReceiveLobbySnapshot", snapshotJson);
+        }
+
+        public async Task ChangeLobbyRoomCode(string oldRoomCode, string newRoomCode, string snapshotJson)
+        {
+            oldRoomCode = NormalizeSessionId(oldRoomCode);
+            newRoomCode = NormalizeSessionId(newRoomCode);
+            OnlineLobbySnapshot snapshot = DeserializeLobbySnapshot(snapshotJson);
+            NormalizeLobbySlots(snapshot);
+            snapshotJson = JsonSerializer.Serialize(snapshot, SerializerOptions);
+            LobbyRooms.TryRemove(oldRoomCode, out _);
+            LobbyRooms[newRoomCode] = snapshotJson;
+            LobbyConnections[Context.ConnectionId] = new LobbyConnectionInfo(newRoomCode, snapshot.HostClientId);
+            await Groups.RemoveFromGroupAsync(Context.ConnectionId, GetLobbyGroup(oldRoomCode));
+            await Groups.AddToGroupAsync(Context.ConnectionId, GetLobbyGroup(newRoomCode));
+            await Clients.Group(GetLobbyGroup(oldRoomCode)).SendAsync("ReceiveLobbySnapshot", snapshotJson);
+            await Clients.Group(GetLobbyGroup(newRoomCode)).SendAsync("ReceiveLobbySnapshot", snapshotJson);
+        }
+
+        public async Task<string> JoinLobbyRoom(string roomCode, string clientId)
+        {
+            roomCode = NormalizeSessionId(roomCode);
+            if (!LobbyRooms.TryGetValue(roomCode, out string? snapshotJson))
+            {
+                throw new HubException("No hosted room is using that code.");
+            }
+
+            OnlineLobbySnapshot snapshot = DeserializeLobbySnapshot(snapshotJson);
+            int existingSlotIndex = snapshot.Slots.FindIndex(slot => string.Equals(slot.ClientId, clientId, StringComparison.OrdinalIgnoreCase));
+            if (existingSlotIndex >= 0)
+            {
+                OnlineLobbySlotSnapshot existingSlot = snapshot.Slots[existingSlotIndex];
+                existingSlot.IsAssigned = true;
+                existingSlot.IsConnected = true;
+                NormalizeLobbySlots(snapshot);
+                snapshotJson = JsonSerializer.Serialize(snapshot, SerializerOptions);
+                LobbyRooms[roomCode] = snapshotJson;
+                LobbyConnections[Context.ConnectionId] = new LobbyConnectionInfo(roomCode, clientId);
+                await Groups.AddToGroupAsync(Context.ConnectionId, GetLobbyGroup(roomCode));
+                await Clients.Group(GetLobbyGroup(roomCode)).SendAsync("ReceiveLobbySnapshot", snapshotJson);
+                return snapshotJson;
+            }
+
+            int slotIndex = snapshot.Slots.FindIndex(static slot => !slot.IsAssigned);
+            if (slotIndex < 0)
+            {
+                throw new HubException("That room is full.");
+            }
+
+            OnlineLobbySlotSnapshot slot = snapshot.Slots[slotIndex];
+            slot.IsAssigned = true;
+            slot.IsConnected = true;
+            slot.ClientId = clientId;
+            NormalizeLobbySlots(snapshot);
+            snapshotJson = JsonSerializer.Serialize(snapshot, SerializerOptions);
+            LobbyRooms[roomCode] = snapshotJson;
+            LobbyConnections[Context.ConnectionId] = new LobbyConnectionInfo(roomCode, clientId);
+
+            await Groups.AddToGroupAsync(Context.ConnectionId, GetLobbyGroup(roomCode));
+            await Clients.Group(GetLobbyGroup(roomCode)).SendAsync("ReceiveLobbySnapshot", snapshotJson);
+            return snapshotJson;
+        }
+
+        public async Task UpdateLobbySnapshot(string roomCode, string clientId, string snapshotJson)
+        {
+            roomCode = NormalizeSessionId(roomCode);
+            if (!LobbyRooms.TryGetValue(roomCode, out string? oldSnapshotJson))
+            {
+                throw new HubException("No hosted room is using that code.");
+            }
+
+            OnlineLobbySnapshot newSnapshot = DeserializeLobbySnapshot(snapshotJson);
+            NormalizeLobbySlots(newSnapshot);
+            snapshotJson = JsonSerializer.Serialize(newSnapshot, SerializerOptions);
+            await NotifyKickedLobbyClientsAsync(roomCode, oldSnapshotJson, snapshotJson);
+            LobbyRooms[roomCode] = snapshotJson;
+            await Clients.OthersInGroup(GetLobbyGroup(roomCode)).SendAsync("ReceiveLobbySnapshot", snapshotJson);
+        }
+
+        public async Task StartLobbyGame(string roomCode, string snapshotJson)
+        {
+            roomCode = NormalizeSessionId(roomCode);
+            OnlineLobbySnapshot snapshot = DeserializeLobbySnapshot(snapshotJson);
+            NormalizeLobbySlots(snapshot);
+            snapshotJson = JsonSerializer.Serialize(snapshot, SerializerOptions);
+
+            HashSet<string> finalClientIds = [.. snapshot.Slots
+                .Where(static slot => slot.IsAssigned && !string.IsNullOrWhiteSpace(slot.ClientId))
+                .Select(static slot => slot.ClientId)];
+
+            List<string> finalConnectionIds = [.. LobbyConnections
+                .Where(connection =>
+                    string.Equals(connection.Value.RoomCode, roomCode, StringComparison.OrdinalIgnoreCase)
+                    && finalClientIds.Contains(connection.Value.ClientId))
+                .Select(static connection => connection.Key)];
+
+            foreach (string connectionId in finalConnectionIds)
+            {
+                await Clients.Client(connectionId).SendAsync("LobbyGameStarted", snapshotJson);
+            }
+
+            LobbyRooms.TryRemove(roomCode, out _);
+            foreach ((string connectionId, LobbyConnectionInfo lobbyInfo) in LobbyConnections.ToArray())
+            {
+                if (string.Equals(lobbyInfo.RoomCode, roomCode, StringComparison.OrdinalIgnoreCase))
+                {
+                    LobbyConnections.TryRemove(connectionId, out _);
+                }
+            }
+        }
+
+        public async Task LeaveLobbyRoom(string roomCode, string clientId)
+        {
+            roomCode = NormalizeSessionId(roomCode);
+            string groupName = GetLobbyGroup(roomCode);
+            LobbyConnections.TryRemove(Context.ConnectionId, out _);
+            if (!LobbyRooms.TryGetValue(roomCode, out string? snapshotJson))
+            {
+                await Groups.RemoveFromGroupAsync(Context.ConnectionId, groupName);
+                return;
+            }
+
+            OnlineLobbySnapshot snapshot = DeserializeLobbySnapshot(snapshotJson);
+            if (string.Equals(snapshot.HostClientId, clientId, StringComparison.OrdinalIgnoreCase))
+            {
+                LobbyRooms.TryRemove(roomCode, out _);
+                await NotifyLobbyClosedClientsAsync(roomCode, groupName);
+                await Groups.RemoveFromGroupAsync(Context.ConnectionId, groupName);
+                return;
+            }
+
+            OnlineLobbySlotSnapshot? slot = snapshot.Slots.FirstOrDefault(slot =>
+                string.Equals(slot.ClientId, clientId, StringComparison.OrdinalIgnoreCase));
+            if (slot != null)
+            {
+                slot.IsAssigned = false;
+                slot.IsConnected = false;
+                slot.ClientId = string.Empty;
+                slot.Name = string.Empty;
+                slot.ColorIndex = null;
+            }
+
+            NormalizeLobbySlots(snapshot);
+            snapshotJson = JsonSerializer.Serialize(snapshot, SerializerOptions);
+            LobbyRooms[roomCode] = snapshotJson;
+            await Clients.OthersInGroup(groupName).SendAsync("ReceiveLobbySnapshot", snapshotJson);
+            await Groups.RemoveFromGroupAsync(Context.ConnectionId, groupName);
+        }
+
+        public async Task LeaveSession(string sessionId, byte playerId)
+        {
+            sessionId = NormalizeSessionId(sessionId);
+            RemoveRunningGameIfHostedByThisConnection(sessionId);
+            Connections.TryRemove(Context.ConnectionId, out _);
+            await Groups.RemoveFromGroupAsync(Context.ConnectionId, sessionId);
+
+            if (!HasConnection(sessionId, playerId))
+            {
+                await Clients.OthersInGroup(sessionId).SendAsync("PlayerLeft", playerId);
+            }
+        }
+
+        public Task SendEnvelope(string sessionId, string envelopeJson)
+        {
+            return Clients.OthersInGroup(NormalizeSessionId(sessionId)).SendAsync("ReceiveEnvelope", envelopeJson);
+        }
+
+        public override async Task OnDisconnectedAsync(Exception? exception)
+        {
+            if (LobbyConnections.TryRemove(Context.ConnectionId, out LobbyConnectionInfo? lobbyInfo))
+            {
+                string groupName = GetLobbyGroup(lobbyInfo.RoomCode);
+                await Groups.RemoveFromGroupAsync(Context.ConnectionId, groupName);
+                if (LobbyRooms.TryGetValue(lobbyInfo.RoomCode, out string? snapshotJson))
+                {
+                    OnlineLobbySnapshot snapshot = DeserializeLobbySnapshot(snapshotJson);
+                    if (string.Equals(snapshot.HostClientId, lobbyInfo.ClientId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        LobbyRooms.TryRemove(lobbyInfo.RoomCode, out _);
+                        await NotifyLobbyClosedClientsAsync(lobbyInfo.RoomCode, groupName);
+                    }
+                }
+            }
+
+            if (Connections.TryRemove(Context.ConnectionId, out ConnectionInfo? info))
+            {
+                RemoveRunningGameIfHostedByThisConnection(info.SessionId);
+                await Groups.RemoveFromGroupAsync(Context.ConnectionId, info.SessionId);
+                if (!HasConnection(info.SessionId, info.PlayerId))
+                {
+                    await Clients.OthersInGroup(info.SessionId).SendAsync("PlayerLeft", info.PlayerId);
+                }
+            }
+
+            await base.OnDisconnectedAsync(exception);
+        }
+
+        private static bool HasConnection(string sessionId, byte playerId)
+        {
+            return Connections.Values.Any(connection =>
+                connection.SessionId == sessionId && connection.PlayerId == playerId);
+        }
+
+        private static byte[] GetCurrentPlayers(string sessionId)
+        {
+            return [.. Connections.Values
+                .Where(connection => connection.SessionId == sessionId)
+                .Select(connection => connection.PlayerId)
+                .Distinct()
+                .OrderBy(static id => id)];
+        }
+
+        private static string NormalizeSessionId(string sessionId)
+        {
+            return string.IsNullOrWhiteSpace(sessionId) ? "default" : sessionId.Trim();
+        }
+
+        private static bool OnlineClientIdMatches(string candidateClientId, string queryClientId)
+        {
+            if (string.IsNullOrWhiteSpace(candidateClientId) || string.IsNullOrWhiteSpace(queryClientId))
+            {
+                return false;
+            }
+
+            string candidate = candidateClientId.Trim();
+            string query = queryClientId.Trim();
+            return string.Equals(candidate, query, StringComparison.OrdinalIgnoreCase)
+                || candidate.StartsWith($"{query}:", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string GetLobbyGroup(string roomCode)
+        {
+            return $"lobby:{NormalizeSessionId(roomCode)}";
+        }
+
+        private static void NormalizeLobbySlots(OnlineLobbySnapshot snapshot)
+        {
+            snapshot.Slots =
+            [
+                .. snapshot.Slots.Where(static slot => slot.IsAssigned),
+                .. snapshot.Slots.Where(static slot => !slot.IsAssigned)
+            ];
+        }
+
+        private static void NormalizeLobbySlotsForRunningGame(OnlineRunningGameSnapshot snapshot)
+        {
+            snapshot.Slots =
+            [
+                .. snapshot.Slots.Where(static slot => slot.IsAssigned),
+                .. snapshot.Slots.Where(static slot => !slot.IsAssigned)
+            ];
+        }
+
+        private void RemoveRunningGameIfHostedByThisConnection(string sessionId)
+        {
+            sessionId = NormalizeSessionId(sessionId);
+            if (RunningGames.TryGetValue(sessionId, out RunningGameInfo? gameInfo)
+                && string.Equals(gameInfo.HostConnectionId, Context.ConnectionId, StringComparison.Ordinal))
+            {
+                RunningGames.TryRemove(sessionId, out _);
+            }
+        }
+
+        private async Task NotifyKickedLobbyClientsAsync(string roomCode, string oldSnapshotJson, string newSnapshotJson)
+        {
+            OnlineLobbySnapshot oldSnapshot = DeserializeLobbySnapshot(oldSnapshotJson);
+            OnlineLobbySnapshot newSnapshot = DeserializeLobbySnapshot(newSnapshotJson);
+            HashSet<string> remainingClientIds = [.. newSnapshot.Slots
+                .Where(static slot => slot.IsAssigned && !string.IsNullOrWhiteSpace(slot.ClientId))
+                .Select(static slot => slot.ClientId)];
+
+            List<string> removedClientIds = [.. oldSnapshot.Slots
+                .Where(static slot => slot.IsAssigned && !string.IsNullOrWhiteSpace(slot.ClientId))
+                .Select(static slot => slot.ClientId)
+                .Where(clientId => !remainingClientIds.Contains(clientId))];
+
+            if (removedClientIds.Count == 0)
+            {
+                return;
+            }
+
+            foreach ((string connectionId, LobbyConnectionInfo lobbyInfo) in LobbyConnections)
+            {
+                if (!string.Equals(lobbyInfo.RoomCode, roomCode, StringComparison.OrdinalIgnoreCase)
+                    || !removedClientIds.Contains(lobbyInfo.ClientId))
+                {
+                    continue;
+                }
+
+                await Clients.Client(connectionId).SendAsync("LobbyKicked");
+                await Groups.RemoveFromGroupAsync(connectionId, GetLobbyGroup(roomCode));
+                LobbyConnections.TryRemove(connectionId, out _);
+            }
+        }
+
+        private async Task NotifyLobbyClosedClientsAsync(string roomCode, string groupName)
+        {
+            List<string> notifiedConnectionIds = [.. LobbyConnections
+                .Where(connection =>
+                    string.Equals(connection.Value.RoomCode, roomCode, StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(connection.Key, Context.ConnectionId, StringComparison.OrdinalIgnoreCase))
+                .Select(static connection => connection.Key)];
+
+            foreach (string connectionId in notifiedConnectionIds)
+            {
+                await Clients.Client(connectionId).SendAsync("LobbyClosed");
+                await Groups.RemoveFromGroupAsync(connectionId, groupName);
+                LobbyConnections.TryRemove(connectionId, out _);
+            }
+
+            // Keep a group fallback for any connection that joined before tracking metadata was updated.
+            await Clients.OthersInGroup(groupName).SendAsync("LobbyClosed");
+        }
+
+        private static OnlineLobbySnapshot DeserializeLobbySnapshot(string snapshotJson)
+        {
+            return JsonSerializer.Deserialize<OnlineLobbySnapshot>(snapshotJson, SerializerOptions)
+                ?? throw new HubException("Invalid lobby snapshot.");
+        }
+
+        private static OnlineRunningGameSnapshot DeserializeRunningGameSnapshot(string snapshotJson)
+        {
+            return JsonSerializer.Deserialize<OnlineRunningGameSnapshot>(snapshotJson, SerializerOptions)
+                ?? throw new HubException("Invalid running game snapshot.");
+        }
+    }
+}

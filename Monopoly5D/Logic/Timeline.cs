@@ -1,0 +1,117 @@
+using System;
+using System.Collections.Generic;
+
+namespace Monopoly5D
+{
+    public class Timeline
+    {
+        private readonly GameState _state;
+
+        // Dimension of this timeline
+        public int Dimension { get; }
+        // Starting player for this timeline
+        public byte StartingPlayer { get; }
+        // Number of turns this timeline has been frozen for (0 if active)
+        public ushort FrozenTimer { get; private set; } = 0;
+        public bool JustThawed { get; private set; } = false;
+        // If the timeline has ended
+        public bool Ended = false;
+
+        // Boards in this timeline
+        public List<Board> Boards { get; } = [];
+
+        // Constructor for initial timeline
+        public Timeline(GameState state)
+        {
+            _state = state;
+            Dimension = 0;
+            StartingPlayer = 0;
+
+            Boards.Add(new Board(_state));
+            _state.NotifyTimelineUpdated(this);
+        }
+
+        // Constructor for new timeline branching from existing board
+        public Timeline(Board board, int dimension, byte startingPlayer)
+        {
+            _state = board.State;
+            Dimension = dimension;
+            StartingPlayer = startingPlayer;
+            Boards.Add(new Board(board, dimension));
+            _state.NotifyTimelineUpdated(this);
+        }
+
+        // Constructor for loading from save data
+        internal Timeline(GameState state, int dimension, byte startingPlayer)
+        {
+            _state = state;
+            Dimension = dimension;
+            StartingPlayer = startingPlayer;
+        }
+
+        // Advance the timeline by one month
+        public void Advance(byte playerTurn)
+        {
+            // If the timeline has ended, do nothing
+            if (_state.IsGameEnded || Ended) 
+            {
+                return;
+            }
+
+            // If the timeline is frozen, decrement the timer and skip the turn
+            if (FrozenTimer > 0)
+            {
+                FrozenTimer--;
+                if (FrozenTimer == 0)
+                {
+                    _state.NotifyTimelineUpdated(this);
+                    JustThawed = true;
+                }
+                return;
+            }
+
+            if (JustThawed)
+            {
+                JustThawed = false;
+            }
+
+            // Create a new board if the starting player is taking their turn
+            if (playerTurn == StartingPlayer)
+            {
+                Boards.Add(new Board(Boards[^1]));
+                _state.NotifyTimelineUpdated(this);
+            }
+
+            // Update tokens for the new turn
+            foreach (Token token in Boards[^1].Tokens)
+            {
+                token.DoublesRolled = 0;
+                token.SetCanRoll(token.PlayerId == playerTurn);
+            }
+            for (int i = 0; i < Boards[^1].FutureTokens.Count; ++i)
+            {
+                Token token = Boards[^1].FutureTokens[i];
+                if (token.Month == Boards[^1].Month && token.PlayerId == playerTurn)
+                {
+                    Boards[^1].FutureTokens.Remove(token);
+                    token.MoveTo(Boards[^1]);
+                }
+            }
+
+            _state.RebuildActiveTokens();
+        }
+
+        // Freeze the timeline for a given number of months
+        public void Freeze(byte months)
+        {
+            int addedTurns = _state.NPlayers * months;
+            FrozenTimer = (ushort)Math.Min(ushort.MaxValue, FrozenTimer + addedTurns);
+            _state.NotifyTimelineUpdated(this);
+        }
+
+        internal void RestoreFrozenTimer(ushort frozenTimer)
+        {
+            FrozenTimer = frozenTimer;
+        }
+    }
+}

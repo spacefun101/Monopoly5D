@@ -1,0 +1,126 @@
+using System;
+using System.Collections.Generic;
+
+namespace Monopoly5D
+{
+    public sealed class GameDefinition
+    {
+        public string Name { get; }
+        public int StartingMoney { get; }
+        public byte StartSpaceIndex { get; }
+        public IReadOnlyList<SpaceDefinition> Spaces { get; }
+        public IReadOnlyList<IReadOnlyList<byte>> Blocks { get; }
+        public IReadOnlyList<CardDefinition> ChanceDeck { get; }
+        public IReadOnlyList<CardDefinition> CommunityChestDeck { get; }
+
+        public byte BoardSize => checked((byte)Spaces.Count);
+
+        public GameDefinition(
+            string name,
+            int startingMoney,
+            byte startSpaceIndex,
+            IReadOnlyList<SpaceDefinition> spaces,
+            IReadOnlyList<IReadOnlyList<byte>> blocks,
+            IReadOnlyList<CardDefinition>? chanceDeck = null,
+            IReadOnlyList<CardDefinition>? communityChestDeck = null)
+        {
+            Name = string.IsNullOrWhiteSpace(name) ? throw new ArgumentException("Game definition name is required.", nameof(name)) : name;
+            StartingMoney = startingMoney;
+            StartSpaceIndex = startSpaceIndex;
+            Spaces = spaces == null ? [] : [.. spaces];
+
+            List<byte[]> blockCopies = [];
+            foreach (IReadOnlyList<byte> block in blocks ?? [])
+            {
+                blockCopies.Add(block == null ? [] : [.. block]);
+            }
+            Blocks = blockCopies;
+
+            ChanceDeck = chanceDeck == null ? [] : [.. chanceDeck];
+            CommunityChestDeck = communityChestDeck == null ? [] : [.. communityChestDeck];
+
+            Validate();
+        }
+
+        public byte GetRequiredSpaceIndex(SpaceCategory category)
+        {
+            for (byte i = 0; i < Spaces.Count; ++i)
+            {
+                if (Spaces[i].Category == category)
+                {
+                    return i;
+                }
+            }
+
+            throw new InvalidOperationException($"Game definition does not contain a {category} space.");
+        }
+
+        public void Validate()
+        {
+            if (Spaces.Count == 0)
+            {
+                throw new InvalidOperationException("Game definition must contain at least one space.");
+            }
+
+            if (Spaces.Count > byte.MaxValue)
+            {
+                throw new InvalidOperationException("Game definition cannot contain more than 255 spaces.");
+            }
+
+            if (StartSpaceIndex >= Spaces.Count)
+            {
+                throw new InvalidOperationException("Start space index must reference a valid space.");
+            }
+
+            if (StartingMoney < 0)
+            {
+                throw new InvalidOperationException("Starting money cannot be negative.");
+            }
+
+            int goCount = 0;
+            int jailCount = 0;
+            for (int i = 0; i < Spaces.Count; ++i)
+            {
+                if (Spaces[i] == null)
+                {
+                    throw new InvalidOperationException($"Space definition at index {i} is null.");
+                }
+
+                if (Spaces[i].Category == SpaceCategory.Go)
+                {
+                    goCount++;
+                }
+                else if (Spaces[i].Category == SpaceCategory.Jail)
+                {
+                    jailCount++;
+                }
+            }
+
+            if (goCount != 1)
+            {
+                throw new InvalidOperationException("Game definition must contain exactly one Go space.");
+            }
+
+            if (jailCount != 1)
+            {
+                throw new InvalidOperationException("Game definition must contain exactly one Jail space.");
+            }
+
+            foreach (IReadOnlyList<byte> block in Blocks)
+            {
+                if (block.Count == 0)
+                {
+                    throw new InvalidOperationException("Property blocks cannot be empty.");
+                }
+
+                foreach (byte index in block)
+                {
+                    if (index >= Spaces.Count)
+                    {
+                        throw new InvalidOperationException("Property block contains an out-of-range space index.");
+                    }
+                }
+            }
+        }
+    }
+}

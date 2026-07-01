@@ -1,0 +1,24 @@
+﻿# Build outputs
+bin/
+obj/
+[Bb]in/
+[Oo]bj/
+
+# Visual Studio local files
+.vs/
+*.user
+*.suo
+*.rsuser
+
+# Local tooling/cache folders
+.codex-build/
+.appdata/
+.dotnet/
+
+# NuGet/package build artifacts
+*.nupkg
+*.snupkg
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
