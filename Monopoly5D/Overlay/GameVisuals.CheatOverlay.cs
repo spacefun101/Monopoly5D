@@ -55,6 +55,9 @@ namespace Monopoly5D
             {
                 PanelWidthRatio = 0.86
             };
+            string jailName = _state.Definition.GetRequiredSpaceName(SpaceCategory.Jail);
+            string communityChestName = _state.Definition.GetRequiredSpaceName(SpaceCategory.CommunityChest);
+            string chanceName = _state.Definition.GetRequiredSpaceName(SpaceCategory.Chance);
 
             spec.Add(new InformationTextOverlayItem(
                 "Developer-only testing tools. Most actions ask for a board, player, property, or token using the world selector before mutating state."));
@@ -112,8 +115,8 @@ namespace Monopoly5D
                     Margin = new Thickness(0.0, 0.0, 0.0, 10.0)
                 },
                 new InformationVisualOverlayItem(() => CreateCheatButtonPanel([
-                    CheatAction("Go To Jail", StreetMortgageIndigo, () => SelectToken(surfaceProvider, "Choose token to jail", token => RunCheatAction(surfaceProvider, () => _engine?.GoToJail(token)))),
-                    CheatAction("Free Jail", StreetAuctionBlue, () => SelectToken(surfaceProvider, "Choose token to free", token => RunCheatAction(surfaceProvider, () =>
+                    CheatAction($"Go To {jailName}", StreetMortgageIndigo, () => SelectToken(surfaceProvider, $"Choose token to send to {jailName}", token => RunCheatAction(surfaceProvider, () => _engine?.GoToJail(token)))),
+                    CheatAction($"Free From {jailName}", StreetAuctionBlue, () => SelectToken(surfaceProvider, "Choose token to free", token => RunCheatAction(surfaceProvider, () =>
                     {
                         token.DoublesRolled = 0;
                         token.SetJailTurns(0);
@@ -126,7 +129,7 @@ namespace Monopoly5D
                 BorderBrush = SubmitCyan[1]
             });
 
-            spec.Add(new InformationSectionOverlayItem("Community Chest Cards", [
+            spec.Add(new InformationSectionOverlayItem($"{communityChestName} Cards", [
                 new InformationTextOverlayItem("Click a card draft, then choose a board and player to add that card to their hand. Weight zero cards stay out of the draw deck but remain available here."),
                 new InformationVisualOverlayItem(() => CreateCheatCommunityCardGrid(surfaceProvider))
             ])
@@ -135,8 +138,8 @@ namespace Monopoly5D
                 BorderBrush = CardIconCyan[1]
             });
 
-            spec.Add(new InformationSectionOverlayItem("Chance Cards", [
-                new InformationTextOverlayItem("Click a card draft, then resolve it against a selected token. Chance cards take effect immediately and never enter a hand."),
+            spec.Add(new InformationSectionOverlayItem($"{chanceName} Cards", [
+                new InformationTextOverlayItem($"Click a card draft, then resolve it against a selected token. {chanceName} cards take effect immediately and never enter a hand."),
                 new InformationVisualOverlayItem(() => CreateCheatChanceCardGrid(surfaceProvider))
             ])
             {
@@ -988,11 +991,12 @@ namespace Monopoly5D
         private List<byte> GetPropertySpaceIndices()
         {
             List<byte> spaceIndices = [];
-            for (byte i = 0; i < _state.BoardSize; ++i)
+            for (int i = 0; i < _state.BoardSize; ++i)
             {
-                if (IsPropertyCategory(_state.Spaces[i].Category))
+                byte spaceIndex = checked((byte)i);
+                if (IsPropertyCategory(_state.Spaces[spaceIndex].Category))
                 {
-                    spaceIndices.Add(i);
+                    spaceIndices.Add(spaceIndex);
                 }
             }
 

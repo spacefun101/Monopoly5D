@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace Monopoly5D
@@ -66,7 +67,7 @@ namespace Monopoly5D
 
             CardDefinition[] chanceDeck = BuildChanceDeck(spaces);
 
-            CardDefinition[] communityChestDeck = BuildCommunityChestDeck();
+            CardDefinition[] communityChestDeck = BuildCommunityChestDeck(spaces);
 
             return new GameDefinition(
                 "Classic",
@@ -87,8 +88,21 @@ namespace Monopoly5D
         private static CardDefinition[] BuildChanceDeck(SpaceDefinition[] spaces)
         {
             List<CardDefinition> deck = [];
+            int goIndex = GetRequiredSpaceIndex(spaces, SpaceCategory.Go);
+            int jailIndex = GetRequiredSpaceIndex(spaces, SpaceCategory.Jail);
+            int chanceIndex = GetRequiredSpaceIndex(spaces, SpaceCategory.Chance);
+            int communityChestIndex = GetRequiredSpaceIndex(spaces, SpaceCategory.CommunityChest);
+            int electricCompanyIndex = GetRequiredSpaceIndex(spaces, SpaceCategory.ElectricCompany);
+            int waterWorksIndex = GetRequiredSpaceIndex(spaces, SpaceCategory.WaterWorks);
+            SpaceDefinition go = spaces[goIndex];
+            SpaceDefinition jail = spaces[jailIndex];
+            SpaceDefinition chance = spaces[chanceIndex];
+            SpaceDefinition communityChest = spaces[communityChestIndex];
+            SpaceDefinition electricCompany = spaces[electricCompanyIndex];
+            SpaceDefinition waterWorks = spaces[waterWorksIndex];
+            string goSalary = FormatMoney(GetSpaceValue(go, 0));
 
-            for (byte i = 0; i < spaces.Length; ++i)
+            for (int i = 0; i < spaces.Length; ++i)
             {
                 if (IsStreetCategory(spaces[i].Category))
                 {
@@ -101,7 +115,7 @@ namespace Monopoly5D
                 }
             }
 
-            for (byte i = 0; i < spaces.Length; ++i)
+            for (int i = 0; i < spaces.Length; ++i)
             {
                 if (spaces[i].Category == SpaceCategory.Railroad)
                 {
@@ -115,15 +129,15 @@ namespace Monopoly5D
             }
 
             deck.AddRange([
-                ChanceCard("Fried Fusebox", "Advance to Electric Company. If it is owned, roll two dice and pay the owner 20 times the amount rolled.", [12, 2, 20], CardEffectKind.AdvanceUtilityDiceRent, CardVisualKind.ChanceFriedFusebox),
-                ChanceCard("Leaky Pipes", "Advance to Water Works. If it is owned, roll two dice and pay the owner 20 times the amount rolled.", [28, 2, 20], CardEffectKind.AdvanceUtilityDiceRent, CardVisualKind.ChanceLeakyPipes),
-                ChanceCard("Start Over", "Travel back in time to Go on the very first turn. You may roll again, and your doubles streak is reset.", [], CardEffectKind.StartOver, CardVisualKind.ChanceStartOver),
+                ChanceCard("Fried Fusebox", $"Advance to {electricCompany.Name}. If it is owned, roll two dice and pay the owner 20 times the amount rolled.", [electricCompanyIndex, 2, 20], CardEffectKind.AdvanceUtilityDiceRent, CardVisualKind.ChanceFriedFusebox),
+                ChanceCard("Leaky Pipes", $"Advance to {waterWorks.Name}. If it is owned, roll two dice and pay the owner 20 times the amount rolled.", [waterWorksIndex, 2, 20], CardEffectKind.AdvanceUtilityDiceRent, CardVisualKind.ChanceLeakyPipes),
+                ChanceCard("Start Over", $"Travel back in time to {go.Name} on the very first turn. You may roll again, and your doubles streak is reset.", [], CardEffectKind.StartOver, CardVisualKind.ChanceStartOver),
                 ChanceCard("Sea People", "Everyone loses $150 on this board.", [-150], CardEffectKind.BoardMoneyAll, CardVisualKind.ChanceSeaPeople),
                 ChanceCard("Interdimensional Pirates", "Lose $100 on every board where you are absent.", [100], CardEffectKind.AbsentTimelinePenalty, CardVisualKind.ChanceInterdimensionalPirates),
                 ChanceCard("Starage Wars", "Choose a property on the board owned by someone absent on the current timeline to immediately auction off. They become the host of the auction.", [], CardEffectKind.StarageWars, CardVisualKind.ChanceStarageWars),
                 ChanceCard("Armageddon", "Choose a timeline you are present on to unleash Armageddon upon. Unless players on that timeline can pool together $2000 in one minute to save the timeline, it will be permanently lost.", [2000, 60, 2000], CardEffectKind.Armageddon, CardVisualKind.ChanceArmageddon),
-                ChanceCard("Jackpot", "Immediately draw 3 community chest cards.", [3], CardEffectKind.DrawCommunityChestCards, CardVisualKind.ChanceJackpot),
-                ChanceCard("Damnation", "Immediately go to Jail. Do not pass Go and do not collect $200.", [], CardEffectKind.GoToJail, CardVisualKind.ChanceDamnation, 2),
+                ChanceCard("Jackpot", $"Immediately draw 3 {communityChest.Name} cards.", [3], CardEffectKind.DrawCommunityChestCards, CardVisualKind.ChanceJackpot),
+                ChanceCard("Damnation", $"Immediately go to {jail.Name}. Do not pass {go.Name} and do not collect {goSalary}.", [], CardEffectKind.GoToJail, CardVisualKind.ChanceDamnation, 2),
                 ChanceCard("TARDIS Deployment", "You commandeer a TARDIS for easy property development. Build a house on any street on this board with no restrictions for free.", [], CardEffectKind.FreeHouse, CardVisualKind.ChanceTardisDeployment),
                 ChanceCard("Happy Birthday", "It's your birthday! Take $10 from every player present on the board.", [10], CardEffectKind.CollectFromPresentPlayers, CardVisualKind.ChanceHappyBirthday),
                 ChanceCard("Cross-Dimensional Bank", "Send $250 from this timeline to any other timeline of your choice.", [250], CardEffectKind.SendMoneyToTimeline, CardVisualKind.ChanceCrossDimensionalBank),
@@ -143,7 +157,7 @@ namespace Monopoly5D
                 ChanceCard("World Tear", "You found a tear between worlds. Travel to the present 3 timelines up, looping if needed.", [-3], CardEffectKind.TimelineShift, CardVisualKind.ChanceWorldTear),
                 ChanceCard("Magical Wardrobe", "You found a wardrobe to another dimension. Travel to the present 3 timelines down, looping if needed.", [3], CardEffectKind.TimelineShift, CardVisualKind.ChanceMagicalWardrobe),
                 ChanceCard("Misfortune", "Roll 4 dice. Lose $5 times the total amount rolled.", [4, -5], CardEffectKind.DiceMoney, CardVisualKind.ChanceMisfortune),
-                ChanceCard("Chaos Theory", "Immediately draw 3 chance cards.", [3], CardEffectKind.DrawChanceCards, CardVisualKind.ChanceChaosTheory),
+                ChanceCard("Chaos Theory", $"Immediately draw 3 {chance.Name} cards.", [3], CardEffectKind.DrawChanceCards, CardVisualKind.ChanceChaosTheory),
                 ChanceCard("Quantum Switcheroo", "Choose any token on any present board. Swap places with that token. You may bring capital and cards.", [], CardEffectKind.SwapWithToken, CardVisualKind.ChanceQuantumSwitcheroo),
                 ChanceCard("Manufactured Alibi", "You time travel to have an alibi the next time you commit a crime. Add one jail pass to this token.", [1], CardEffectKind.AddJailPass, CardVisualKind.ChanceManufacturedAlibi),
                 ChanceCard("Interreality Check", "Send $350 from this timeline to any other timeline of your choice.", [350], CardEffectKind.SendMoneyToTimeline, CardVisualKind.ChanceInterrealityCheck),
@@ -166,8 +180,8 @@ namespace Monopoly5D
                 ChanceCard("Off Season", "Send another player's token of your choice 3 months into the future.", [3], CardEffectKind.SendOtherTokenFuture, CardVisualKind.ChanceOffSeason),
                 ChanceCard("Time Turner", "Roll 1 die. Send another player's token of your choice that many months into the past.", [1], CardEffectKind.DiceSendOtherTokenPast, CardVisualKind.ChanceTimeTurner),
                 ChanceCard("Chronological Banishment", "Roll 1 die. Send another player's token of your choice that many months into the future.", [1], CardEffectKind.DiceSendOtherTokenFuture, CardVisualKind.ChanceChronologicalBanishment),
-                ChanceCard("Fallout Evacuation", "Radioactive fallout is forcing an evacuation of the timeline. Choose another timeline if possible. Send all tokens on this timeline to that one.", [], CardEffectKind.EvacuateTimeline, CardVisualKind.ChanceFalloutEvacuation),
-                ChanceCard("Precognition", "You sense an imminent crime, and preemptively act. Choose another token on this board and immediately send it to Jail.", [], CardEffectKind.SendOtherTokenToJail, CardVisualKind.ChancePrecognition),
+                ChanceCard("Fallout Evacuation", "Radioactive fallout is forcing an evacuation of the timeline. Choose another timeline if possible. Send each token that can exist there from this timeline to that one.", [], CardEffectKind.EvacuateTimeline, CardVisualKind.ChanceFalloutEvacuation),
+                ChanceCard("Precognition", $"You sense an imminent crime, and preemptively act. Choose another token on this board and immediately send it to {jail.Name}.", [], CardEffectKind.SendOtherTokenToJail, CardVisualKind.ChancePrecognition),
                 ChanceCard("Sick Day", "You aren't feeling well. Go 1 month into the future to skip your illness.", [1], CardEffectKind.MoveSelfFuture, CardVisualKind.ChanceSickDay),
                 ChanceCard("Blip", "Roll 1 die. Send all tokens on this board that many months into the future.", [1], CardEffectKind.DiceMoveAllTokensFuture, CardVisualKind.ChanceBlip),
                 ChanceCard("Prophetic Redo", "The prophecy has failed to pass, but everyone is certain it was a fluke. Roll 1 die. Send all tokens on this board that many months into the past to try again.", [1], CardEffectKind.DiceMoveAllTokensPast, CardVisualKind.ChancePropheticRedo),
@@ -223,8 +237,9 @@ namespace Monopoly5D
             };
         }
 
-        private static CardDefinition[] BuildCommunityChestDeck()
+        private static CardDefinition[] BuildCommunityChestDeck(SpaceDefinition[] spaces)
         {
+            SpaceDefinition jail = spaces[GetRequiredSpaceIndex(spaces, SpaceCategory.Jail)];
             return
             [
                 CommunityHandCard("Object Vaporizor", "Keep this card. Play before rolling to roll one fewer die.", [-1], CardVisualKind.ObjectVaporizer, 2),
@@ -236,10 +251,10 @@ namespace Monopoly5D
                 CommunityHandCard("Tar Pit", "Keep this card. Play before rolling to subtract 3 from your roll.", [-3], CardVisualKind.TarPit, 2),
                 CommunityHandCard("Antimatter Dice", "Keep this card. Play before rolling to negate your roll.", [0], CardVisualKind.AntimatterDice, 2),
                 CommunityHandCard("Return to Monkey", "Keep this card. Play before rolling to roll a 0.", [0], CardVisualKind.ReturnToMonkey, 1),
-                CommunityHandCard("Laser Rifle", "Keep this card. Play to eliminate another player's token on this board with at least 5 tokens. Then roll 1 die; on even, go to Jail.", [], CardVisualKind.LaserRifle, 1),
-                CommunityHandCard("Copper Spear", "Keep this card. Play to eliminate another player's token on your space with at least 5 tokens. Take $300 from them, then go to Jail.", [300], CardVisualKind.CopperSpear, 1),
+                CommunityHandCard("Laser Rifle", $"Keep this card. Play to eliminate another player's token on this board with at least 5 tokens. Then roll 1 die; on even, go to {jail.Name}.", [], CardVisualKind.LaserRifle, 1),
+                CommunityHandCard("Copper Spear", $"Keep this card. Play to eliminate another player's token on your space with at least 5 tokens. Take $300 from them, then go to {jail.Name}.", [300], CardVisualKind.CopperSpear, 1),
                 CommunityHandCard("Pocket Wormhole", "Keep this card. Play to free one of your jailed tokens.", [], CardVisualKind.PocketWormhole, 2),
-                CommunityHandCard("Archeological Evidence", "Keep this card. Play to send another token on this board to Jail.", [], CardVisualKind.ArcheologicalEvidence, 1),
+                CommunityHandCard("Archeological Evidence", $"Keep this card. Play to send another token on this board to {jail.Name}.", [], CardVisualKind.ArcheologicalEvidence, 1),
                 CommunityHandCard("Portal Gun", "Keep this card. Play to send a token on this board to another timeline. It may not bring money or cards.", [], CardVisualKind.PortalGun, 1),
                 CommunityHandCard("Flux Capacitor", "Keep this card. Play to time travel 4 months into the past. Pay $200 on both source and destination timelines.", [-4, 200], CardVisualKind.FluxCapacitor, 1),
                 CommunityHandCard("DNA Splicer", "Keep this card. Play to sample another player's DNA. You must be on the same space.", [], CardVisualKind.DnaSplicer, 1),
@@ -278,6 +293,29 @@ namespace Monopoly5D
             int oneHouseRent, int twoHouseRent, int threeHouseRent, int fourHouseRent, int hotelRent, int houseCost)
         {
             return [propertyValue, mortgageValue, baseRent, blockRent, oneHouseRent, twoHouseRent, threeHouseRent, fourHouseRent, hotelRent, houseCost, houseCost / 2];
+        }
+
+        private static int GetRequiredSpaceIndex(IReadOnlyList<SpaceDefinition> spaces, SpaceCategory category)
+        {
+            for (int i = 0; i < spaces.Count; ++i)
+            {
+                if (spaces[i].Category == category)
+                {
+                    return i;
+                }
+            }
+
+            throw new InvalidOperationException($"The classic game definition requires a {category} space.");
+        }
+
+        private static int GetSpaceValue(SpaceDefinition space, int valueIndex, int fallback = 0)
+        {
+            return valueIndex >= 0 && valueIndex < space.Values.Count ? space.Values[valueIndex] : fallback;
+        }
+
+        private static string FormatMoney(int amount)
+        {
+            return amount < 0 ? $"-${Math.Abs(amount)}" : $"${amount}";
         }
     }
 }

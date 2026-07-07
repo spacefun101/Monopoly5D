@@ -1527,16 +1527,18 @@ namespace Monopoly5D
 
             private string? GetJailStatusText()
             {
+                string jailName = _owner._state.Definition.GetRequiredSpaceName(SpaceCategory.Jail);
+
                 if (_token.JailTurns > 0)
                 {
                     string turnLabel = _token.JailTurns == 1 ? "turn" : "turns";
-                    return $"Jail: {_token.JailTurns} {turnLabel}";
+                    return $"{jailName}: {_token.JailTurns} {turnLabel}";
                 }
 
                 if (_token.JailPasses > 0)
                 {
                     string passLabel = _token.JailPasses == 1 ? "pass" : "passes";
-                    return $"Jail: {_token.JailPasses} {passLabel}";
+                    return $"{jailName}: {_token.JailPasses} {passLabel}";
                 }
 
                 return null;

@@ -224,7 +224,7 @@ namespace Monopoly5D
                 Margin = new Thickness(0.0, 0.0, 0.0, 18.0)
             });
 
-            spec.Add(new InformationTextOverlayItem("Click a binding, then press the key or mouse button to assign. Escape cancels rebinding. Some safety-critical controls are listed but locked.")
+            spec.Add(new InformationTextOverlayItem($"Click a binding, then press the key or mouse button to assign. {GetConfiguredKeyName(GameKeyBindingAction.Settings)} cancels rebinding. Some safety-critical controls are listed but locked.")
             {
                 FontSize = 18.0,
                 LineHeight = 23.0,

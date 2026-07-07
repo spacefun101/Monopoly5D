@@ -1137,8 +1137,9 @@ namespace Monopoly5D
             private void DrawSpaceSnapshots(DrawingContext dc, Board board, byte shading)
             {
                 int spacesPerSide = _owner.BoardSpaceCount / 4;
-                for (byte position = 0; position < _owner.BoardSpaceCount; ++position)
+                for (int i = 0; i < _owner.BoardSpaceCount; ++i)
                 {
+                    byte position = checked((byte)i);
                     bool isCorner = position % spacesPerSide == 0;
                     double width = isCorner ? _owner.BoardSpaceHeight : _owner.BoardSpaceWidth;
                     double height = _owner.BoardSpaceHeight;

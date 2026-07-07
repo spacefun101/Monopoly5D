@@ -325,7 +325,7 @@ namespace Monopoly5D
             List<Token> targets = [];
             foreach (Board board in GetPresentBoards(includeEnded: false))
             {
-                targets.AddRange(board.Tokens.Where(target => !ReferenceEquals(target, token)));
+                targets.AddRange(board.Tokens.Where(target => IsValidSwapTarget(token, source, target)));
             }
 
             RequestTokenChoice(token, source, targets, "Choose a token to swap with", target =>
@@ -356,6 +356,11 @@ namespace Monopoly5D
                     return;
                 }
 
+                if (!IsValidSwapTarget(token, currentSource, target))
+                {
+                    return;
+                }
+
                 CompleteBoardTravel(
                     token,
                     currentSource,
@@ -373,6 +378,24 @@ namespace Monopoly5D
                             EventLogTarget.ForBoard(originalTargetBoard, token.PlayerId));
                     });
             });
+        }
+
+        private bool IsValidSwapTarget(Token actor, Board source, Token target)
+        {
+            if (ReferenceEquals(actor, target))
+            {
+                return false;
+            }
+
+            Board? targetBoard = target.GetBoard();
+            if (targetBoard == null)
+            {
+                return false;
+            }
+
+            return ReferenceEquals(source, targetBoard)
+                || (!State.IsPlayerBankruptOnBoard(targetBoard, actor.PlayerId)
+                    && !State.IsPlayerBankruptOnBoard(source, target.PlayerId));
         }
 
         public void DrawAddJailPassCard(Token token, IReadOnlyList<int> values)
@@ -445,9 +468,14 @@ namespace Monopoly5D
                 return;
             }
 
+            List<byte> players = GetSolventPlayers(board).Where(playerId => playerId != token.PlayerId).ToList();
+            if (players.Count == 0)
+            {
+                return;
+            }
+
             RequestCardChoice(token, board, [.. board.Cards[token.PlayerId]], "Choose a card to give", card =>
             {
-                List<byte> players = GetSolventPlayers(board).Where(playerId => playerId != token.PlayerId).ToList();
                 RequestPlayerChoice(token, board, players, "Choose a player to receive it", playerId =>
                 {
                     board.RemoveCard(token.PlayerId, card);
@@ -497,9 +525,17 @@ namespace Monopoly5D
                 return;
             }
 
+            List<Board> destinations = GetOtherPresentBoardsForPlayer(token, source)
+                .Where(board => State.IsTimelineAvailableToPlayer(board.Dimension, token.PlayerId))
+                .ToList();
+            if (destinations.Count == 0)
+            {
+                return;
+            }
+
             RequestCardChoice(token, source, [.. source.Cards[token.PlayerId]], "Choose a card to send", card =>
             {
-                RequestBoardChoice(token, GetOtherPresentBoardsForPlayer(token, source), "Choose destination timeline", destination =>
+                RequestBoardChoice(token, destinations, "Choose destination timeline", destination =>
                 {
                     source.RemoveCard(token.PlayerId, card);
                     destination.AddCard(token.PlayerId, card);
@@ -517,7 +553,9 @@ namespace Monopoly5D
             }
 
             List<Board> sourceBoards = GetOtherPresentBoardsForPlayer(token, destination)
-                .Where(board => token.PlayerId < board.Cards.Length && board.Cards[token.PlayerId].Count > 0)
+                .Where(board => State.IsTimelineAvailableToPlayer(board.Dimension, token.PlayerId)
+                    && token.PlayerId < board.Cards.Length
+                    && board.Cards[token.PlayerId].Count > 0)
                 .ToList();
             RequestBoardChoice(token, sourceBoards, "Choose source timeline", source =>
             {
@@ -601,7 +639,7 @@ namespace Monopoly5D
                 BeginSpaceDiceRollSequence(token, diceCount, rolledTotal =>
                 {
                     LogForcedTimeTravel(token.PlayerId, target, rolledTotal, future: false);
-                    TimeTravelPast(target, rolledTotal, allowCarryPossessions: false);
+                    TimeTravelPast(target, rolledTotal, allowCarryPossessions: false, actingPlayerId: token.PlayerId);
                 }));
         }
 
@@ -630,7 +668,11 @@ namespace Monopoly5D
                 return;
             }
 
-            RequestBoardChoice(token, GetOtherPresentBoards(source), "Choose evacuation timeline", destination =>
+            List<Board> destinations = GetOtherPresentBoards(source)
+                .Where(destination => State.IsTimelineAvailableToPlayer(destination.Dimension, token.PlayerId)
+                    && source.Tokens.Any(movingToken => IsPlayerSolventOnBoard(destination, movingToken.PlayerId)))
+                .ToList();
+            RequestBoardChoice(token, destinations, "Choose evacuation timeline", destination =>
             {
                 List<Token> tokens = [.. source.Tokens];
                 foreach (Token movingToken in tokens)
@@ -698,7 +740,7 @@ namespace Monopoly5D
 
                 foreach (Token movingToken in board.Tokens.ToArray())
                 {
-                    TimeTravelPast(movingToken, rolledTotal, allowCarryPossessions: false);
+                    TimeTravelPast(movingToken, rolledTotal, allowCarryPossessions: false, actingPlayerId: token.PlayerId);
                 }
             });
         }
@@ -836,8 +878,11 @@ namespace Monopoly5D
 
             int costPerMonth = Math.Max(1, Math.Abs(GetValue(values, 0, 40)));
             int maxMonths = GetMaxPaidMonths(board, token.PlayerId, costPerMonth);
+            List<Board> targetBoards = GetPresentBoards(includeEnded: false)
+                .Where(targetBoard => State.IsTimelineAvailableToPlayer(targetBoard.Dimension, token.PlayerId))
+                .ToList();
 
-            RequestBoardChoice(token, GetPresentBoards(includeEnded: false), "Choose timeline to freeze", targetBoard =>
+            RequestBoardChoice(token, targetBoards, "Choose timeline to freeze", targetBoard =>
             {
                 RequestIntegerChoice(
                     token,
@@ -865,7 +910,9 @@ namespace Monopoly5D
                 return;
             }
 
-            List<Board> targetBoards = GetOtherPresentBoards(source);
+            List<Board> targetBoards = GetOtherPresentBoards(source)
+                .Where(board => State.IsTimelineAvailableToPlayer(board.Dimension, token.PlayerId))
+                .ToList();
             if (targetBoards.Count == 0)
             {
                 return;
@@ -892,7 +939,13 @@ namespace Monopoly5D
                 return;
             }
 
-            RequestPropertyChoice(token, board, GetStreetSpaces(), "Choose a street block", spaceIndex =>
+            List<byte> blockChoices = [.. GetStreetSpaces().Where(spaceIndex =>
+            {
+                IReadOnlyList<byte>? block = GetStreetBlock(spaceIndex);
+                return block != null && block.Any(blockSpaceIndex => board.PropertyValues[blockSpaceIndex] > 2);
+            })];
+
+            RequestPropertyChoice(token, board, blockChoices, "Choose a street block", spaceIndex =>
             {
                 IReadOnlyList<byte>? block = GetStreetBlock(spaceIndex);
                 if (block == null)
@@ -1064,7 +1117,7 @@ namespace Monopoly5D
                 return;
             }
 
-            List<Board> boards = GetPresentBoardsForPlayer(token.PlayerId, includeCurrent: true);
+            List<Board> boards = GetPresentBoardsForPlayer(token.PlayerId);
             if (boards.Count <= 1)
             {
                 return;
@@ -1124,7 +1177,7 @@ namespace Monopoly5D
                         }
                         else
                         {
-                            TimeTravelPast(target, months, allowCarryPossessions: false);
+                            TimeTravelPast(target, months, allowCarryPossessions: false, actingPlayerId: token.PlayerId);
                         }
                     },
                     GetPaidMonthsDetailText(board, token.PlayerId, costPerMonth),
@@ -1211,12 +1264,12 @@ namespace Monopoly5D
 
         private List<Board> GetOtherPresentBoardsForPlayer(Token token, Board source)
         {
-            return GetPresentBoardsForPlayer(token.PlayerId, includeCurrent: false)
+            return GetPresentBoardsForPlayer(token.PlayerId)
                 .Where(board => !ReferenceEquals(board, source))
                 .ToList();
         }
 
-        private List<Board> GetPresentBoardsForPlayer(byte playerId, bool includeCurrent)
+        private List<Board> GetPresentBoardsForPlayer(byte playerId)
         {
             List<Board> boards = [];
             foreach (Board board in GetPresentBoards(includeEnded: false))
@@ -1247,20 +1300,18 @@ namespace Monopoly5D
 
         private bool IsPlayerSolventOnBoard(Board board, byte playerId)
         {
-            return playerId < State.NPlayers
-                && playerId < board.Bankruptcies.Length
-                && !board.Bankruptcies[playerId]
-                && !State.BankruptPlayers.Contains(playerId);
+            return !State.IsPlayerBankruptOnBoard(board, playerId);
         }
 
         private List<byte> GetStreetSpaces()
         {
             List<byte> spaceIndices = [];
-            for (byte i = 0; i < State.BoardSize; ++i)
+            for (int i = 0; i < State.BoardSize; ++i)
             {
-                if (IsStreetSpace(i))
+                byte spaceIndex = checked((byte)i);
+                if (IsStreetSpace(spaceIndex))
                 {
-                    spaceIndices.Add(i);
+                    spaceIndices.Add(spaceIndex);
                 }
             }
 
@@ -1270,11 +1321,12 @@ namespace Monopoly5D
         private List<byte> GetPropertySpaces()
         {
             List<byte> spaceIndices = [];
-            for (byte i = 0; i < State.BoardSize; ++i)
+            for (int i = 0; i < State.BoardSize; ++i)
             {
-                if (IsStreetSpace(i) || IsSharedPropertySpace(i))
+                byte spaceIndex = checked((byte)i);
+                if (IsStreetSpace(spaceIndex) || IsSharedPropertySpace(spaceIndex))
                 {
-                    spaceIndices.Add(i);
+                    spaceIndices.Add(spaceIndex);
                 }
             }
 
@@ -1284,11 +1336,12 @@ namespace Monopoly5D
         private List<byte> GetOwnedPropertySpaces(Board board)
         {
             List<byte> choices = [];
-            for (byte i = 0; i < State.BoardSize; ++i)
+            for (int i = 0; i < State.BoardSize; ++i)
             {
-                if ((IsStreetSpace(i) || IsSharedPropertySpace(i)) && board.Owners[i] != UnownedProperty)
+                byte spaceIndex = checked((byte)i);
+                if ((IsStreetSpace(spaceIndex) || IsSharedPropertySpace(spaceIndex)) && board.Owners[spaceIndex] != UnownedProperty)
                 {
-                    choices.Add(i);
+                    choices.Add(spaceIndex);
                 }
             }
 
@@ -1319,15 +1372,16 @@ namespace Monopoly5D
 
         private void RequestBoardChoice(Token token, IReadOnlyList<Board> boards, string title, Action<Board> onSelected)
         {
-            if (boards.Count == 0)
+            List<Board> selectableBoards = [.. boards.Where(board => State.IsTimelineAvailableToPlayer(board.Dimension, token.PlayerId))];
+            if (selectableBoards.Count == 0)
             {
                 return;
             }
 
             Action<Board> selected = RegisterPendingEffectCallback(onSelected);
-            if (boards.Count == 1 || BoardChoiceUiRequestHandler?.Invoke(token, boards, title, selected) != true)
+            if (selectableBoards.Count == 1 || BoardChoiceUiRequestHandler?.Invoke(token, selectableBoards, title, selected) != true)
             {
-                selected(boards[0]);
+                selected(selectableBoards[0]);
             }
         }
 
@@ -1347,15 +1401,21 @@ namespace Monopoly5D
 
         private void RequestTokenChoice(Token token, Board board, IReadOnlyList<Token> tokens, string title, Action<Token> onSelected)
         {
-            if (tokens.Count == 0)
+            List<Token> selectableTokens = [.. tokens.Where(choice =>
+            {
+                Board? choiceBoard = choice.GetBoard();
+                return choiceBoard != null && State.IsTimelineAvailableToPlayer(choiceBoard.Dimension, token.PlayerId);
+            })];
+
+            if (selectableTokens.Count == 0)
             {
                 return;
             }
 
             Action<Token> selected = RegisterPendingEffectCallback(onSelected);
-            if (tokens.Count == 1 || TokenChoiceUiRequestHandler?.Invoke(token, board, tokens, title, selected) != true)
+            if (selectableTokens.Count == 1 || TokenChoiceUiRequestHandler?.Invoke(token, board, selectableTokens, title, selected) != true)
             {
-                selected(tokens[0]);
+                selected(selectableTokens[0]);
             }
         }
 

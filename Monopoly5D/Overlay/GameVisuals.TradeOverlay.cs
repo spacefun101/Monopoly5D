@@ -1175,7 +1175,8 @@ namespace Monopoly5D
             List<Board> choices = [];
             foreach (Timeline timeline in _state.Timelines)
             {
-                if (timeline.Ended || timeline.Boards.Count == 0 || proposal.TimelineTrades.Any(trade => trade.Dimension == timeline.Dimension))
+                if (!_state.IsTimelineAvailableToPlayer(timeline.Dimension, currentPlayer)
+                    || proposal.TimelineTrades.Any(trade => trade.Dimension == timeline.Dimension))
                 {
                     continue;
                 }
@@ -2871,11 +2872,12 @@ namespace Monopoly5D
             }
 
             List<byte> available = [];
-            for (byte i = 0; i < _state.BoardSize; ++i)
+            for (int i = 0; i < _state.BoardSize; ++i)
             {
-                if (!usedProperties.Contains(i) && IsPropertyCategory(_state.Spaces[i].Category))
+                byte spaceIndex = checked((byte)i);
+                if (!usedProperties.Contains(spaceIndex) && IsPropertyCategory(_state.Spaces[spaceIndex].Category))
                 {
-                    available.Add(i);
+                    available.Add(spaceIndex);
                 }
             }
 

@@ -823,7 +823,8 @@ namespace Monopoly5D
             Token token,
             int distance,
             bool allowCarryPossessions = false,
-            Action<Board, Board>? afterTravel = null)
+            Action<Board, Board>? afterTravel = null,
+            byte? actingPlayerId = null)
         {
             if (State.IsGameEnded || distance == 0)
             {
@@ -866,9 +867,22 @@ namespace Monopoly5D
                 }
                 if (timeline.Boards[^1].Parent?.Dimension == end.Dimension && timeline.Boards[^1].Parent?.Month == end.Month)
                 {
-                    CompleteBoardTravel(token, start, timeline.Boards[^1], allowCarryPossessions, static () => { }, afterTravel);
+                    Board destination = timeline.Boards[^1];
+                    if (!State.IsTimelineAvailableToPlayer(timeline.Dimension, token.PlayerId)
+                        || (actingPlayerId.HasValue && !State.IsTimelineAvailableToPlayer(timeline.Dimension, actingPlayerId.Value)))
+                    {
+                        continue;
+                    }
+
+                    CompleteBoardTravel(token, start, destination, allowCarryPossessions, static () => { }, afterTravel);
                     return;
                 }
+            }
+
+            if (State.IsPlayerBankruptOnBoard(end, token.PlayerId)
+                || (actingPlayerId.HasValue && State.IsPlayerBankruptOnBoard(end, actingPlayerId.Value)))
+            {
+                return;
             }
 
             CompleteNewTimelineTravel(token, start, end, allowCarryPossessions, afterTravel);
@@ -909,7 +923,7 @@ namespace Monopoly5D
             bool allowCarryPossessions = false,
             Action<Board, Board>? afterTravel = null)
         {
-            if (State.IsGameEnded || dimension < 0 || dimension >= State.Timelines.Count || State.Timelines[dimension].Boards.Count == 0)
+            if (State.IsGameEnded || !State.IsTimelineAvailableToPlayer(dimension, token.PlayerId))
             {
                 return;
             }
@@ -937,7 +951,7 @@ namespace Monopoly5D
             bool allowCarryPossessions = false,
             Action<Board, Board>? afterTravel = null)
         {
-            if (State.IsGameEnded || dimension < 0 || dimension >= State.Timelines.Count || State.Timelines[dimension].Boards.Count == 0)
+            if (State.IsGameEnded || !State.IsTimelineAvailableToPlayer(dimension, token.PlayerId))
             {
                 return;
             }
@@ -960,6 +974,11 @@ namespace Monopoly5D
             Action afterMove,
             Action<Board, Board>? afterTravel = null)
         {
+            if (State.IsPlayerBankruptOnBoard(destination, token.PlayerId))
+            {
+                return;
+            }
+
             void MoveWithoutCarry()
             {
                 token.MoveTo(destination);
@@ -1682,13 +1701,12 @@ namespace Monopoly5D
                     continue;
                 }
 
-                Board presentBoard = timeline.Boards[^1];
-                if (token.PlayerId >= presentBoard.Bankruptcies.Length || presentBoard.Bankruptcies[token.PlayerId])
+                if (!State.IsTimelineAvailableToPlayer(timeline.Dimension, token.PlayerId))
                 {
                     continue;
                 }
 
-                destinationBoards.Add(presentBoard);
+                destinationBoards.Add(timeline.Boards[^1]);
             }
 
             return destinationBoards;

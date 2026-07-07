@@ -88,13 +88,15 @@ namespace Monopoly5D
                 token.DoublesRolled = 0;
                 token.SetCanRoll(token.PlayerId == playerTurn);
             }
-            for (int i = 0; i < Boards[^1].FutureTokens.Count; ++i)
+            Board presentBoard = Boards[^1];
+            for (int i = presentBoard.FutureTokens.Count - 1; i >= 0; --i)
             {
-                Token token = Boards[^1].FutureTokens[i];
-                if (token.Month == Boards[^1].Month && token.PlayerId == playerTurn)
+                Token token = presentBoard.FutureTokens[i];
+                if (token.Month <= presentBoard.Month && token.PlayerId == playerTurn)
                 {
-                    Boards[^1].FutureTokens.Remove(token);
-                    token.MoveTo(Boards[^1]);
+                    presentBoard.FutureTokens.RemoveAt(i);
+                    token.SetCanRoll(false);
+                    token.MoveTo(presentBoard);
                 }
             }
 

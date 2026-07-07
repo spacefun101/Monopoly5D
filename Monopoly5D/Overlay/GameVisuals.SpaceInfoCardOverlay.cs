@@ -134,11 +134,11 @@ namespace Monopoly5D
             IReadOnlyList<int> values = space.Values;
             return space.Category switch
             {
-                SpaceCategory.Chance => "Draw a Chance card and resolve its effect.",
-                SpaceCategory.CommunityChest => "Draw a Community Chest card and resolve its effect.",
-                SpaceCategory.Go => $"Pass Go: collect {FormatMoney(GetSpaceInfoValue(values, 0))}.\nLand here: collect {FormatMoney(GetSpaceInfoValue(values, 1))}.",
+                SpaceCategory.Chance => $"Draw a {space.Name} card and resolve its effect.",
+                SpaceCategory.CommunityChest => $"Draw a {space.Name} card and resolve its effect.",
+                SpaceCategory.Go => $"Pass {space.Name}: collect {FormatMoney(GetSpaceInfoValue(values, 0))}.\nLand here: collect {FormatMoney(GetSpaceInfoValue(values, 1))}.",
                 SpaceCategory.Crime => $"If another player is absent from this board, steal {FormatMoney(GetSpaceInfoValue(values, 1))} from one absent player.\nIf no one is absent, pay {FormatMoney(GetSpaceInfoValue(values, 0))}.",
-                SpaceCategory.Jail => $"Move directly to Jail.\nStay for up to {GetSpaceInfoValue(values, 0)} turns.\nWhen the timer expires, pay {FormatMoney(GetSpaceInfoValue(values, 2))}.",
+                SpaceCategory.Jail => $"Move directly to {space.Name}.\nStay for up to {GetSpaceInfoValue(values, 0)} turns.\nWhen the timer expires, pay {FormatMoney(GetSpaceInfoValue(values, 2))}.",
                 SpaceCategory.TimeMachine => $"Roll {GetSpaceInfoValue(values, 0)} die.\nTravel that many boards into the past.",
                 SpaceCategory.MultiversePortal => "Travel to another timeline.",
                 SpaceCategory.TravelToTheFuture => $"Roll {GetSpaceInfoValue(values, 0)} die.\nPay {FormatMoney(GetSpaceInfoValue(values, 1))} per step rolled, then travel that many boards into the future.",

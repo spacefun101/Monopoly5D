@@ -13,7 +13,7 @@ namespace Monopoly5D
         private static readonly (int, int)[] ClassicInactiveTokenCornerLocations =
             [(89, 54), (79, 29), (54, 19), (29, 29), (19, 54), (29, 79), (54, 89), (79, 79)];
 
-        public byte BoardSpaceCount { get; init; } = 40;
+        public int BoardSpaceCount { get; init; } = 40;
         public int BoardSize { get; init; } = 600;
         public int BoardSpacing { get; init; } = 150;
         public int BoardSpaceWidth { get; init; } = 40;
@@ -34,7 +34,7 @@ namespace Monopoly5D
         public (int, int) ActiveTokenLocation { get; init; } = (2, 42);
         public (int, int) ActiveTokenCornerLocation { get; init; } = (42, 42);
 
-        public static GameVisualLayout CreateClassic(byte boardSpaceCount, int playerCount, Random? rng = null)
+        public static GameVisualLayout CreateClassic(int boardSpaceCount, int playerCount, Random? rng = null)
         {
             return new GameVisualLayout
             {
@@ -74,7 +74,7 @@ namespace Monopoly5D
             };
         }
 
-        public void Validate(byte expectedBoardSpaceCount, int playerCount)
+        public void Validate(int expectedBoardSpaceCount, int playerCount)
         {
             if (BoardSpaceCount != expectedBoardSpaceCount)
             {

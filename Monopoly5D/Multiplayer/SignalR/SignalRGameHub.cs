@@ -10,7 +10,7 @@ namespace Monopoly5D
 {
     internal sealed class SignalRGameHub : Hub
     {
-        private sealed record ConnectionInfo(string SessionId, byte PlayerId, string PlayerName);
+        private sealed record ConnectionInfo(string SessionId, byte PlayerId, string PlayerName, string ClientId);
         private sealed record LobbyConnectionInfo(string RoomCode, string ClientId);
         private sealed record RunningGameInfo(string SessionId, string HostConnectionId, string SnapshotJson);
 
@@ -24,17 +24,20 @@ namespace Monopoly5D
             PropertyNameCaseInsensitive = true
         };
 
-        public async Task JoinSession(string sessionId, byte playerId, string playerName)
+        public async Task JoinSession(string sessionId, byte playerId, string playerName, string clientId)
         {
             sessionId = NormalizeSessionId(sessionId);
             playerName = string.IsNullOrWhiteSpace(playerName) ? $"Player{playerId + 1}" : playerName.Trim();
+            clientId = NormalizeClientId(clientId);
+
+            ValidateSessionJoin(sessionId, playerId, clientId);
 
             byte[] currentPlayers = GetCurrentPlayers(sessionId);
 
             bool firstConnectionForPlayer = !Connections.Values.Any(connection =>
                 connection.SessionId == sessionId && connection.PlayerId == playerId);
 
-            Connections[Context.ConnectionId] = new ConnectionInfo(sessionId, playerId, playerName);
+            Connections[Context.ConnectionId] = new ConnectionInfo(sessionId, playerId, playerName, clientId);
             await Groups.AddToGroupAsync(Context.ConnectionId, sessionId);
             await Clients.Caller.SendAsync("SessionRoster", currentPlayers);
 
@@ -44,9 +47,15 @@ namespace Monopoly5D
             }
         }
 
-        public async Task<byte> JoinSessionAuto(string sessionId, string playerName)
+        public async Task<byte> JoinSessionAuto(string sessionId, string playerName, string clientId)
         {
             sessionId = NormalizeSessionId(sessionId);
+            clientId = NormalizeClientId(clientId);
+            if (RunningGames.ContainsKey(sessionId))
+            {
+                throw new HubException("Auto-join is not available for a running online game.");
+            }
+
             byte[] currentPlayers = GetCurrentPlayers(sessionId);
             if (currentPlayers.Length == 0)
             {
@@ -64,7 +73,7 @@ namespace Monopoly5D
             byte playerId = assignedPlayerId.Value;
             playerName = string.IsNullOrWhiteSpace(playerName) ? $"Player{playerId + 1}" : playerName.Trim();
 
-            Connections[Context.ConnectionId] = new ConnectionInfo(sessionId, playerId, playerName);
+            Connections[Context.ConnectionId] = new ConnectionInfo(sessionId, playerId, playerName, clientId);
             await Groups.AddToGroupAsync(Context.ConnectionId, sessionId);
             await Clients.Caller.SendAsync("SessionRoster", currentPlayers);
             await Clients.OthersInGroup(sessionId).SendAsync("PlayerJoined", playerId);
@@ -77,6 +86,7 @@ namespace Monopoly5D
             OnlineRunningGameSnapshot snapshot = DeserializeRunningGameSnapshot(snapshotJson);
             snapshot.SessionId = sessionId;
             NormalizeLobbySlotsForRunningGame(snapshot);
+            ValidateRunningGameRegistration(sessionId, snapshot);
             snapshotJson = JsonSerializer.Serialize(snapshot, SerializerOptions);
             RunningGames[sessionId] = new RunningGameInfo(sessionId, Context.ConnectionId, snapshotJson);
             return Task.CompletedTask;
@@ -99,7 +109,17 @@ namespace Monopoly5D
                     continue;
                 }
 
-                OnlineRunningGameSnapshot snapshot = DeserializeRunningGameSnapshot(gameInfo.SnapshotJson);
+                OnlineRunningGameSnapshot snapshot;
+                try
+                {
+                    snapshot = DeserializeRunningGameSnapshot(gameInfo.SnapshotJson);
+                }
+                catch (HubException)
+                {
+                    RunningGames.TryRemove(sessionId, out _);
+                    continue;
+                }
+
                 bool includesClient = snapshot.Slots.Any(slot =>
                     slot.IsAssigned
                     && OnlineClientIdMatches(slot.ClientId, normalizedClientId));
@@ -286,7 +306,35 @@ namespace Monopoly5D
 
         public Task SendEnvelope(string sessionId, string envelopeJson)
         {
-            return Clients.OthersInGroup(NormalizeSessionId(sessionId)).SendAsync("ReceiveEnvelope", envelopeJson);
+            sessionId = NormalizeSessionId(sessionId);
+            if (!Connections.TryGetValue(Context.ConnectionId, out ConnectionInfo? connection)
+                || !string.Equals(connection.SessionId, sessionId, StringComparison.OrdinalIgnoreCase))
+            {
+                return Task.CompletedTask;
+            }
+
+            MultiplayerEnvelope? envelope;
+            try
+            {
+                envelope = JsonSerializer.Deserialize<MultiplayerEnvelope>(envelopeJson, SerializerOptions);
+            }
+            catch (JsonException)
+            {
+                return Task.CompletedTask;
+            }
+
+            if (envelope == null)
+            {
+                return Task.CompletedTask;
+            }
+
+            MultiplayerEnvelope authenticatedEnvelope = envelope with
+            {
+                SenderPlayerId = connection.PlayerId,
+                PayloadJson = envelope.PayloadJson ?? "{}"
+            };
+            string authenticatedJson = JsonSerializer.Serialize(authenticatedEnvelope, SerializerOptions);
+            return Clients.OthersInGroup(sessionId).SendAsync("ReceiveEnvelope", authenticatedJson);
         }
 
         public override async Task OnDisconnectedAsync(Exception? exception)
@@ -339,6 +387,47 @@ namespace Monopoly5D
             return string.IsNullOrWhiteSpace(sessionId) ? "default" : sessionId.Trim();
         }
 
+        private static string NormalizeClientId(string clientId)
+        {
+            return clientId?.Trim() ?? string.Empty;
+        }
+
+        private static void ValidateSessionJoin(string sessionId, byte playerId, string clientId)
+        {
+            if (RunningGames.TryGetValue(sessionId, out RunningGameInfo? gameInfo))
+            {
+                OnlineRunningGameSnapshot snapshot = DeserializeRunningGameSnapshot(gameInfo.SnapshotJson);
+                if (playerId >= snapshot.Slots.Count)
+                {
+                    throw new HubException("That player is not part of this online game.");
+                }
+
+                OnlineLobbySlotSnapshot slot = snapshot.Slots[playerId];
+                if (!slot.IsAssigned
+                    || !OnlineClientIdsCompatible(slot.ClientId, clientId))
+                {
+                    throw new HubException("This client is not assigned to that player slot.");
+                }
+            }
+            else if (GetCurrentPlayers(sessionId).Length > 0
+                && !Connections.Values.Any(connection =>
+                    string.Equals(connection.SessionId, sessionId, StringComparison.OrdinalIgnoreCase)
+                    && connection.PlayerId == playerId
+                    && OnlineClientIdsCompatible(connection.ClientId, clientId)))
+            {
+                throw new HubException("No running game roster is available for that player slot.");
+            }
+
+            bool duplicateClaim = Connections.Values.Any(connection =>
+                string.Equals(connection.SessionId, sessionId, StringComparison.OrdinalIgnoreCase)
+                && connection.PlayerId == playerId
+                && !OnlineClientIdsCompatible(connection.ClientId, clientId));
+            if (duplicateClaim)
+            {
+                throw new HubException("That player slot is already connected by another client.");
+            }
+        }
+
         private static bool OnlineClientIdMatches(string candidateClientId, string queryClientId)
         {
             if (string.IsNullOrWhiteSpace(candidateClientId) || string.IsNullOrWhiteSpace(queryClientId))
@@ -350,6 +439,31 @@ namespace Monopoly5D
             string query = queryClientId.Trim();
             return string.Equals(candidate, query, StringComparison.OrdinalIgnoreCase)
                 || candidate.StartsWith($"{query}:", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool OnlineClientIdsCompatible(string firstClientId, string secondClientId)
+        {
+            return OnlineClientIdMatches(firstClientId, secondClientId)
+                || OnlineClientIdMatches(secondClientId, firstClientId);
+        }
+
+        private void ValidateRunningGameRegistration(string sessionId, OnlineRunningGameSnapshot snapshot)
+        {
+            if (!Connections.TryGetValue(Context.ConnectionId, out ConnectionInfo? connection)
+                || !string.Equals(connection.SessionId, sessionId, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new HubException("Only a connected session host can publish an online game.");
+            }
+
+            int hostPlayerId = snapshot.Slots.FindIndex(slot =>
+                slot.IsAssigned
+                && OnlineClientIdsCompatible(slot.ClientId, snapshot.HostClientId));
+            if (hostPlayerId < 0
+                || hostPlayerId != connection.PlayerId
+                || !OnlineClientIdsCompatible(connection.ClientId, snapshot.HostClientId))
+            {
+                throw new HubException("Only the assigned host client can publish an online game.");
+            }
         }
 
         private static string GetLobbyGroup(string roomCode)
@@ -438,14 +552,36 @@ namespace Monopoly5D
 
         private static OnlineLobbySnapshot DeserializeLobbySnapshot(string snapshotJson)
         {
-            return JsonSerializer.Deserialize<OnlineLobbySnapshot>(snapshotJson, SerializerOptions)
-                ?? throw new HubException("Invalid lobby snapshot.");
+            try
+            {
+                return JsonSerializer.Deserialize<OnlineLobbySnapshot>(snapshotJson, SerializerOptions)
+                    ?? throw new HubException("Invalid lobby snapshot.");
+            }
+            catch (JsonException)
+            {
+                throw new HubException("Invalid lobby snapshot.");
+            }
+            catch (NotSupportedException)
+            {
+                throw new HubException("Invalid lobby snapshot.");
+            }
         }
 
         private static OnlineRunningGameSnapshot DeserializeRunningGameSnapshot(string snapshotJson)
         {
-            return JsonSerializer.Deserialize<OnlineRunningGameSnapshot>(snapshotJson, SerializerOptions)
-                ?? throw new HubException("Invalid running game snapshot.");
+            try
+            {
+                return JsonSerializer.Deserialize<OnlineRunningGameSnapshot>(snapshotJson, SerializerOptions)
+                    ?? throw new HubException("Invalid running game snapshot.");
+            }
+            catch (JsonException)
+            {
+                throw new HubException("Invalid running game snapshot.");
+            }
+            catch (NotSupportedException)
+            {
+                throw new HubException("Invalid running game snapshot.");
+            }
         }
     }
 }

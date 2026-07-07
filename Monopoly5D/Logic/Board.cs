@@ -58,7 +58,7 @@ namespace Monopoly5D
             Owners = new byte[State.BoardSize];
             PropertyValues = new byte[State.BoardSize];
 
-            for (byte i = 0; i < State.BoardSize; ++i)
+            for (int i = 0; i < State.BoardSize; ++i)
             {
                 Owners[i] = 255;
                 PropertyValues[i] = 1;
@@ -82,7 +82,9 @@ namespace Monopoly5D
             }
             foreach (Token token in parent.FutureTokens)
             {
-                FutureTokens.Add(new Token(token));
+                Token futureToken = new(token);
+                futureToken.SetCanRoll(false);
+                FutureTokens.Add(futureToken);
             }
 
             // Copy money, cards, and bankruptcies from parent
@@ -103,7 +105,7 @@ namespace Monopoly5D
             // Copy properties from parent
             Owners = new byte[State.BoardSize];
             PropertyValues = new byte[State.BoardSize];
-            for (byte i = 0; i < State.BoardSize; ++i)
+            for (int i = 0; i < State.BoardSize; ++i)
             {
                 Owners[i] = parent.Owners[i];
                 PropertyValues[i] = parent.PropertyValues[i];
@@ -383,17 +385,17 @@ namespace Monopoly5D
                 if (FutureTokens[i].PlayerId == playerId)
                 {
                     FutureTokens[i].Destroy();
-                    FutureTokens.RemoveAt(i);
                     --i;
                 }
             }
 
-            for (byte i = 0; i < State.BoardSize; ++i)
+            for (int i = 0; i < State.BoardSize; ++i)
             {
                 if (Owners[i] == playerId)
                 {
-                    SetHouses(i, 1);
-                    SetOwner(i, 255);
+                    byte spaceIndex = checked((byte)i);
+                    SetHouses(spaceIndex, 1);
+                    SetOwner(spaceIndex, 255);
                 }
             }
 
@@ -418,7 +420,9 @@ namespace Monopoly5D
             {
                 Money[playerId] = 0;
                 State.NotifyMoneyChanged(this, playerId);
+                return;
             }
+
             Money[playerId] = amount;
             State.NotifyMoneyChanged(this, playerId);
         }

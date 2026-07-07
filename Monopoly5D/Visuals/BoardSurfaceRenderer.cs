@@ -78,10 +78,11 @@ namespace Monopoly5D
         private void CreateSpaceButtons(Board board)
         {
             int spacesPerSide = _layout.BoardSpaceCount / 4;
-            for (byte i = 0; i < _layout.BoardSpaceCount; ++i)
+            for (int i = 0; i < _layout.BoardSpaceCount; ++i)
             {
-                Brush[] brushes = [_spaceBrushFactory.DrawSpace(board, i, 0),
-                    _spaceBrushFactory.DrawSpace(board, i, 1), _spaceBrushFactory.DrawSpace(board, i, 2)];
+                byte spaceIndex = checked((byte)i);
+                Brush[] brushes = [_spaceBrushFactory.DrawSpace(board, spaceIndex, 0),
+                    _spaceBrushFactory.DrawSpace(board, spaceIndex, 1), _spaceBrushFactory.DrawSpace(board, spaceIndex, 2)];
 
                 Rectangle rectangle = new()
                 {
@@ -91,13 +92,13 @@ namespace Monopoly5D
 
                 GameButton button = new(rectangle, brushes)
                 {
-                    Tag = (board, i)
+                    Tag = (board, spaceIndex)
                 };
                 button.Clicked += _spaceButtonClicked;
                 _registerButton(button);
 
                 (int boardX, int boardY) = _layout.GetBoardOrigin(board.Dimension, board.Month);
-                (int x, int y) = _layout.GetSpaceOrigin(i);
+                (int x, int y) = _layout.GetSpaceOrigin(spaceIndex);
                 bool isCorner = i % spacesPerSide == 0;
                 int rotation = isCorner ? 0 : i / spacesPerSide;
 

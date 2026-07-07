@@ -1924,10 +1924,7 @@ namespace Monopoly5D
 
             private bool IsTimelineSelectable(int timelineIndex)
             {
-                return timelineIndex >= 0
-                    && timelineIndex < _state.Timelines.Count
-                    && !_state.Timelines[timelineIndex].Ended
-                    && _state.Timelines[timelineIndex].Boards.Count > 0;
+                return _state.IsTimelineAvailableToPlayer(timelineIndex, _owner.GetViewPlayerId());
             }
 
             private void PlaceCanvasButton(Canvas canvas, GameButton button, double x, double y)

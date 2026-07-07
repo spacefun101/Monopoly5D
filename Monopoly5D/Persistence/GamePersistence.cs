@@ -295,6 +295,14 @@ namespace Monopoly5D
                     throw new InvalidDataException("Timeline dimensions are not contiguous.");
                 }
 
+                List<BoardSnapshot> boardSnapshots = (timelineSnapshot.Boards ?? [])
+                    .OrderBy(b => b.Month)
+                    .ToList();
+                if (boardSnapshots.Count == 0)
+                {
+                    throw new InvalidDataException("Every timeline must contain at least one board.");
+                }
+
                 Timeline timeline = new(state, timelineSnapshot.Dimension, timelineSnapshot.StartingPlayer);
                 timeline.RestoreFrozenTimer(timelineSnapshot.FrozenTimer);
                 timeline.Ended = snapshot.Version >= 5 && timelineSnapshot.Ended;
@@ -302,7 +310,7 @@ namespace Monopoly5D
                 ++restoredTimelines;
                 ReportProgress(progress, Lerp(0.34, 0.44, restoredTimelines / (double)totalTimelines));
 
-                foreach (BoardSnapshot boardSnapshot in (timelineSnapshot.Boards ?? []).OrderBy(b => b.Month))
+                foreach (BoardSnapshot boardSnapshot in boardSnapshots)
                 {
                     List<Card>[] cards = DeserializeCards(boardSnapshot.Cards, state.NPlayers, engine);
 
@@ -314,7 +322,7 @@ namespace Monopoly5D
                         bankruptcies: NormalizeArray(boardSnapshot.Bankruptcies, state.NPlayers, false),
                         money: NormalizeArray(boardSnapshot.Money, state.NPlayers, 0),
                         cards: cards,
-                        owners: NormalizeArray(boardSnapshot.Owners, state.BoardSize, (byte)255),
+                        owners: NormalizeOwnerArray(boardSnapshot.Owners, state.BoardSize, state.NPlayers),
                         propertyValues: NormalizeArray(boardSnapshot.PropertyValues, state.BoardSize, (byte)1));
 
                     timeline.Boards.Add(board);
@@ -548,6 +556,11 @@ namespace Monopoly5D
             List<BoardSnapshot> boardSnapshots = (timelineSnapshot.Boards ?? [])
                 .OrderBy(b => b.Month)
                 .ToList();
+            if (boardSnapshots.Count == 0)
+            {
+                throw new InvalidDataException("Every timeline must contain at least one board.");
+            }
+
             if (boardSnapshots.Count < timeline.Boards.Count)
             {
                 throw new InvalidDataException("Snapshot removed boards from a timeline.");
@@ -579,7 +592,7 @@ namespace Monopoly5D
                     NormalizeArray(boardSnapshot.Bankruptcies, state.NPlayers, false),
                     NormalizeArray(boardSnapshot.Money, state.NPlayers, 0),
                     DeserializeCards(boardSnapshot.Cards, state.NPlayers, engine),
-                    NormalizeArray(boardSnapshot.Owners, state.BoardSize, (byte)255),
+                    NormalizeOwnerArray(boardSnapshot.Owners, state.BoardSize, state.NPlayers),
                     NormalizeArray(boardSnapshot.PropertyValues, state.BoardSize, (byte)1));
 
                 foreach (TokenSnapshot tokenSnapshot in boardSnapshot.Tokens ?? [])
@@ -644,10 +657,11 @@ namespace Monopoly5D
                 changes.RefreshHud = true;
             }
 
-            byte[] owners = NormalizeArray(boardSnapshot.Owners, board.State.BoardSize, (byte)255);
+            byte[] owners = NormalizeOwnerArray(boardSnapshot.Owners, board.State.BoardSize, board.State.NPlayers);
             byte[] propertyValues = NormalizeArray(boardSnapshot.PropertyValues, board.State.BoardSize, (byte)1);
-            for (byte spaceIndex = 0; spaceIndex < board.State.BoardSize; ++spaceIndex)
+            for (int i = 0; i < board.State.BoardSize; ++i)
             {
+                byte spaceIndex = checked((byte)i);
                 bool changed = false;
                 if (board.Owners[spaceIndex] != owners[spaceIndex])
                 {
@@ -886,6 +900,16 @@ namespace Monopoly5D
 
         private static Token DeserializeToken(TokenSnapshot snapshot, GameState state)
         {
+            if (snapshot.PlayerId >= state.NPlayers)
+            {
+                throw new InvalidDataException("Saved token contains an invalid player id.");
+            }
+
+            if (snapshot.Position >= state.BoardSize)
+            {
+                throw new InvalidDataException("Saved token contains an invalid board position.");
+            }
+
             return new Token(
                 state,
                 snapshot.PlayerId,
@@ -1123,6 +1147,12 @@ namespace Monopoly5D
 
         private static TradeProposal RestoreTradeProposal(GameState state, TradeProposalSnapshot proposalSnapshot, GameEngine engine)
         {
+            if (!IsValidPlayerId(state, proposalSnapshot.OfferingPlayer)
+                || !IsValidPlayerId(state, proposalSnapshot.ReceivingPlayer))
+            {
+                throw new InvalidDataException("Trade proposal contains an invalid player id.");
+            }
+
             TradeProposal proposal = new(
                 state,
                 proposalSnapshot.Name ?? string.Empty,
@@ -1137,7 +1167,10 @@ namespace Monopoly5D
 
             foreach (byte playerId in proposalSnapshot.AcceptedPlayers ?? [])
             {
-                proposal.SetPlayerAccepted(playerId, true);
+                if (IsValidPlayerId(state, playerId))
+                {
+                    proposal.SetPlayerAccepted(playerId, true);
+                }
             }
 
             foreach (TimelineTradeProposalSnapshot timelineTradeSnapshot in proposalSnapshot.TimelineTrades ?? [])
@@ -1753,6 +1786,25 @@ namespace Monopoly5D
                 normalized[i] = source != null && i < source.Length ? source[i] : defaultValue;
             }
             return normalized;
+        }
+
+        private static byte[] NormalizeOwnerArray(byte[]? source, int expectedLength, byte playerCount)
+        {
+            byte[] owners = NormalizeArray(source, expectedLength, (byte)255);
+            for (int i = 0; i < owners.Length; ++i)
+            {
+                if (owners[i] != 255 && owners[i] >= playerCount)
+                {
+                    throw new InvalidDataException($"Saved board contains an invalid owner id at space {i}.");
+                }
+            }
+
+            return owners;
+        }
+
+        private static bool IsValidPlayerId(GameState state, byte playerId)
+        {
+            return playerId < state.NPlayers;
         }
 
         private sealed class GameSnapshot

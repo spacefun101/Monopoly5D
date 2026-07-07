@@ -69,6 +69,7 @@ public sealed class GameSession : IDisposable, IAsyncDisposable
             string serverUrl,
             byte localPlayerId,
             string playerName,
+            string clientId,
             string sessionId = "default",
             CancellationToken cancellationToken = default)
         {
@@ -81,6 +82,7 @@ public sealed class GameSession : IDisposable, IAsyncDisposable
                     sessionId,
                     localPlayerId,
                     playerName,
+                    clientId,
                     cancellationToken);
             }
             catch
@@ -94,6 +96,7 @@ public sealed class GameSession : IDisposable, IAsyncDisposable
             string serverUrl,
             byte localPlayerId,
             string playerName,
+            string clientId,
             string sessionId = "default",
             byte hostPlayerId = 0,
             CancellationToken cancellationToken = default)
@@ -107,6 +110,7 @@ public sealed class GameSession : IDisposable, IAsyncDisposable
                     sessionId,
                     localPlayerId,
                     playerName,
+                    clientId,
                     hostPlayerId,
                     cancellationToken);
             }
@@ -120,6 +124,7 @@ public sealed class GameSession : IDisposable, IAsyncDisposable
         public async Task StartSignalRAutoGuestAsync(
             string serverUrl,
             string playerName,
+            string clientId = "",
             string sessionId = "default",
             CancellationToken cancellationToken = default)
         {
@@ -131,6 +136,7 @@ public sealed class GameSession : IDisposable, IAsyncDisposable
                     serverUrl,
                     sessionId,
                     playerName,
+                    clientId,
                     cancellationToken);
             }
             catch

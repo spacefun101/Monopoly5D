@@ -16,6 +16,7 @@ namespace Monopoly5D
         private readonly string _serverUrl;
         private readonly string _sessionId;
         private readonly string _playerName;
+        private readonly string _clientId;
         private readonly bool _autoAssignPlayerId;
         private byte _localPlayerId;
         private HubConnection? _connection;
@@ -24,20 +25,22 @@ namespace Monopoly5D
         private static readonly TimeSpan DisconnectTimeout = TimeSpan.FromSeconds(2);
         private const long ClientBufferBytes = 64L * 1024L * 1024L;
 
-        public SignalRMultiplayerTransport(string serverUrl, string sessionId, byte localPlayerId, string playerName)
+        public SignalRMultiplayerTransport(string serverUrl, string sessionId, byte localPlayerId, string playerName, string clientId = "")
         {
             _serverUrl = string.IsNullOrWhiteSpace(serverUrl) ? "http://127.0.0.1:5055" : serverUrl.Trim();
             _sessionId = string.IsNullOrWhiteSpace(sessionId) ? "default" : sessionId.Trim();
             _localPlayerId = localPlayerId;
             _playerName = string.IsNullOrWhiteSpace(playerName) ? $"Player{localPlayerId + 1}" : playerName.Trim();
+            _clientId = clientId?.Trim() ?? string.Empty;
         }
 
-        public SignalRMultiplayerTransport(string serverUrl, string sessionId, string playerName)
+        public SignalRMultiplayerTransport(string serverUrl, string sessionId, string playerName, string clientId = "")
         {
             _serverUrl = string.IsNullOrWhiteSpace(serverUrl) ? "http://127.0.0.1:5055" : serverUrl.Trim();
             _sessionId = string.IsNullOrWhiteSpace(sessionId) ? "default" : sessionId.Trim();
             _localPlayerId = byte.MaxValue;
             _playerName = string.IsNullOrWhiteSpace(playerName) ? "Guest" : playerName.Trim();
+            _clientId = clientId?.Trim() ?? string.Empty;
             _autoAssignPlayerId = true;
         }
 
@@ -86,7 +89,7 @@ namespace Monopoly5D
                 _connectionLostNotified = false;
                 if (_localPlayerId != byte.MaxValue)
                 {
-                    await connection.InvokeAsync("JoinSession", _sessionId, _localPlayerId, _playerName);
+                    await connection.InvokeAsync("JoinSession", _sessionId, _localPlayerId, _playerName, _clientId);
                 }
             };
 
@@ -94,11 +97,11 @@ namespace Monopoly5D
             await connection.StartAsync(cancellationToken);
             if (_autoAssignPlayerId)
             {
-                _localPlayerId = await connection.InvokeAsync<byte>("JoinSessionAuto", _sessionId, _playerName, cancellationToken);
+                _localPlayerId = await connection.InvokeAsync<byte>("JoinSessionAuto", _sessionId, _playerName, _clientId, cancellationToken);
             }
             else
             {
-                await connection.InvokeAsync("JoinSession", _sessionId, _localPlayerId, _playerName, cancellationToken);
+                await connection.InvokeAsync("JoinSession", _sessionId, _localPlayerId, _playerName, _clientId, cancellationToken);
             }
         }
 
@@ -193,7 +196,20 @@ namespace Monopoly5D
 
         private void HandleEnvelopeReceived(string envelopeJson)
         {
-            MultiplayerEnvelope? envelope = JsonSerializer.Deserialize<MultiplayerEnvelope>(envelopeJson, SerializerOptions);
+            MultiplayerEnvelope? envelope;
+            try
+            {
+                envelope = JsonSerializer.Deserialize<MultiplayerEnvelope>(envelopeJson, SerializerOptions);
+            }
+            catch (JsonException)
+            {
+                return;
+            }
+            catch (NotSupportedException)
+            {
+                return;
+            }
+
             if (envelope == null || envelope.SenderPlayerId == _localPlayerId)
             {
                 return;

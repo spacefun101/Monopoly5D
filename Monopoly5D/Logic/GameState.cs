@@ -14,7 +14,7 @@ namespace Monopoly5D
         private int _activeTokenCursor = -1;
 
         public GameDefinition Definition { get; }
-        public byte BoardSize => Definition.BoardSize;
+        public int BoardSize => Definition.BoardSize;
 
         public byte NPlayers { get; set; }
         public bool HardBankruptcy { get; set; }
@@ -80,6 +80,34 @@ namespace Monopoly5D
             Marketplace = new Marketplace(this);
             Rng = randomSeed.HasValue ? new Random(randomSeed.Value) : new Random();
             _playerTurn = 0;
+        }
+
+        public bool IsPlayerGloballyBankrupt(byte playerId)
+        {
+            return playerId >= NPlayers || BankruptPlayers.Contains(playerId);
+        }
+
+        public bool IsPlayerBankruptOnBoard(Board? board, byte playerId)
+        {
+            return board == null
+                || IsPlayerGloballyBankrupt(playerId)
+                || playerId >= board.Bankruptcies.Length
+                || board.Bankruptcies[playerId];
+        }
+
+        public bool IsTimelineAvailableToPlayer(int dimension, byte playerId)
+        {
+            if (dimension < 0
+                || dimension >= Timelines.Count
+                || IsPlayerGloballyBankrupt(playerId))
+            {
+                return false;
+            }
+
+            Timeline timeline = Timelines[dimension];
+            return !timeline.Ended
+                && timeline.Boards.Count > 0
+                && !IsPlayerBankruptOnBoard(timeline.Boards[^1], playerId);
         }
 
         internal void NotifyTokenUpdated(Token token)

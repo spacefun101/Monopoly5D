@@ -16,6 +16,21 @@ namespace Monopoly5D
         private InformationOverlaySpec CreateRulesOverlaySpec()
         {
             InformationOverlaySpec spec = new("Rules");
+            string goName = SpaceName(SpaceCategory.Go);
+            string jailName = SpaceName(SpaceCategory.Jail);
+            string chanceName = SpaceName(SpaceCategory.Chance);
+            string communityChestName = SpaceName(SpaceCategory.CommunityChest);
+            string crimeName = SpaceName(SpaceCategory.Crime);
+            string timeMachineName = SpaceName(SpaceCategory.TimeMachine);
+            string futureName = SpaceName(SpaceCategory.TravelToTheFuture);
+            string portalName = SpaceName(SpaceCategory.MultiversePortal);
+            string goSalary = FormatMoney(SpaceValue(SpaceCategory.Go, 0));
+            string goLandingBonus = FormatMoney(SpaceValue(SpaceCategory.Go, 1));
+            string crimePenalty = FormatMoney(SpaceValue(SpaceCategory.Crime, 0));
+            string crimeSteal = FormatMoney(SpaceValue(SpaceCategory.Crime, 1));
+            string jailBail = FormatMoney(SpaceValue(SpaceCategory.Jail, 1));
+            string jailFine = FormatMoney(SpaceValue(SpaceCategory.Jail, 2));
+            string futureTravelCost = FormatMoney(SpaceValue(SpaceCategory.TravelToTheFuture, 1));
             spec.Add(new InformationTextOverlayItem(
                 "5D Monopoly with Multiverse Time Travel is about building wealth across branching timelines. This page is a broad manual for the current game. Exact prices, rents, card text, and current ownership are always shown on the relevant card or holdings overlay.")
             {
@@ -61,7 +76,7 @@ namespace Monopoly5D
             spec.Add(new InformationSectionOverlayItem("Dice Rolls", [
                 new InformationRowOverlayItem([
                     new InformationOverlayRowCell(Figure(CreateDiceFigure(4, 4, "Doubles")), 1.0),
-                    new InformationOverlayRowCell(Text("Rolling doubles grants another roll. If a token rolls three doubles in a row, it attempts to go to Jail and become inactive. Rolling triples awards the player 3 jail passes, which are automatically used to block the token from going to Jail."), 1.8)
+                    new InformationOverlayRowCell(Text($"Rolling doubles grants another roll. If a token rolls three doubles in a row, it attempts to go to {jailName} and become inactive. Rolling triples awards the player 3 jail passes, which are automatically used to block the token from going to {jailName}."), 1.8)
                 ]),
                 Text("Before rolling, special roll cards can be played to alter the result of your roll. For example, you may add a dice, double your total, or allow you to reroll. Cards that affect the number after the roll are applied in the order they were played."),
                 Text("Some events in the game require the player to roll dice. In these situations, if doubles are rolled, then the extra roll happens immediately. The event then takes the total of all rolls as its value.")
@@ -70,20 +85,20 @@ namespace Monopoly5D
             spec.Add(new InformationSectionOverlayItem("Board Spaces", [
                 Text("Selecting a space will open a card-style information display, which provides details about that space. Most spaces are properties that can be owned by players, but some are special spaces with unique effects on gameplay."),
                 new InformationRowOverlayItem([
-                    new InformationOverlayRowCell(SpaceIconFigure(SpaceCategory.Go, "Go"), 1.0),
-                    new InformationOverlayRowCell(SpaceIconFigure(SpaceCategory.Jail, "Jail"), 1.0),
-                    new InformationOverlayRowCell(SpaceIconFigure(SpaceCategory.Chance, "Chance"), 1.0),
-                    new InformationOverlayRowCell(SpaceIconFigure(SpaceCategory.CommunityChest, "Chest"), 1.0)
+                    new InformationOverlayRowCell(SpaceIconFigure(SpaceCategory.Go, goName), 1.0),
+                    new InformationOverlayRowCell(SpaceIconFigure(SpaceCategory.Jail, jailName), 1.0),
+                    new InformationOverlayRowCell(SpaceIconFigure(SpaceCategory.Chance, chanceName), 1.0),
+                    new InformationOverlayRowCell(SpaceIconFigure(SpaceCategory.CommunityChest, communityChestName), 1.0)
                 ]),
                 new InformationRowOverlayItem([
-                    new InformationOverlayRowCell(SpaceIconFigure(SpaceCategory.Crime, "Crime"), 1.0),
-                    new InformationOverlayRowCell(SpaceIconFigure(SpaceCategory.TimeMachine, "Time Machine"), 1.0),
-                    new InformationOverlayRowCell(SpaceIconFigure(SpaceCategory.TravelToTheFuture, "Future"), 1.0),
-                    new InformationOverlayRowCell(SpaceIconFigure(SpaceCategory.MultiversePortal, "Portal"), 1.0)
+                    new InformationOverlayRowCell(SpaceIconFigure(SpaceCategory.Crime, crimeName), 1.0),
+                    new InformationOverlayRowCell(SpaceIconFigure(SpaceCategory.TimeMachine, timeMachineName), 1.0),
+                    new InformationOverlayRowCell(SpaceIconFigure(SpaceCategory.TravelToTheFuture, futureName), 1.0),
+                    new InformationOverlayRowCell(SpaceIconFigure(SpaceCategory.MultiversePortal, portalName), 1.0)
                 ]),
-                Text("Go is where everyone starts the game. Passing Go earns a $200 salary, while landing on Go grants an additional $100 bonus. Landing on Crime lets you choose an absent, non-bankrupt player on that board to steal $150 from. If no valid target exists, pay a $200 penalty instead. Landing on Jail immediately attempts to imprison you and end that token's turn. Pay $50 in bail or roll doubles to get out. If you fail to get out by you third turn in Jail, immediately pay $100 to get out instead."),
-                Text("Landing on Time Machine forces you to roll a die, then travel that many months into the past. This will usually branch off a new timeline from the destination board because the past can't be changed. Landing on Multiverse Portal forces you to travel to another timeline of your choice. Landing on Travel To The Future makes you roll one die, then travel that many months into the future, paying $25 per month. Traveling to the future effectively removes the token until the timeline advances to the destination"),
-                Text("Community Chest and Chance spaces require you to draw a card from the respective deck and resolve it immediately.")
+                Text($"{goName} is where everyone starts the game. Passing {goName} earns a {goSalary} salary, while landing on {goName} grants an additional {goLandingBonus} bonus. Landing on {crimeName} lets you choose an absent, non-bankrupt player on that board to steal {crimeSteal} from. If no valid target exists, pay a {crimePenalty} penalty instead. Landing on {jailName} immediately attempts to imprison you and end that token's turn. Pay {jailBail} in bail or roll doubles to get out. If you fail to get out by your third turn in {jailName}, immediately pay {jailFine} to get out instead."),
+                Text($"Landing on {timeMachineName} forces you to roll a die, then travel that many months into the past. This will usually branch off a new timeline from the destination board because the past can't be changed. Landing on {portalName} forces you to travel to another timeline of your choice. Landing on {futureName} makes you roll one die, then travel that many months into the future, paying {futureTravelCost} per month. Traveling to the future effectively removes the token until the timeline advances to the destination."),
+                Text($"{communityChestName} and {chanceName} spaces require you to draw a card from the respective deck and resolve it immediately.")
             ]));
 
             spec.Add(new InformationSectionOverlayItem("Properties And Rent", [
@@ -100,9 +115,9 @@ namespace Monopoly5D
                 BorderBrush = InformationSectionAlternateBorder
             });
 
-            spec.Add(new InformationSectionOverlayItem("Jail", [
-                Text("When a token lands on the Jail space or rolls doubles three times in a row, an attempt is made to immediately imprison it. If a token is successfully imprisoned, then it is sent to Jail and becomes inactive for the rest of the turn."),
-                Text("When a token is imprisoned, then you can pay a $50 bail to free it before rolling. If you choose not to pay the bail before rolling, then the token can also be freed immediately by rolling doubles. Otherwise, the token does not move and remains imprisoned. If a token fails to escape for three turns, you must pay a $100 fine to release the token for your next turn."),
+            spec.Add(new InformationSectionOverlayItem(jailName, [
+                Text($"When a token lands on the {jailName} space or rolls doubles three times in a row, an attempt is made to immediately imprison it. If a token is successfully imprisoned, then it is sent to {jailName} and becomes inactive for the rest of the turn."),
+                Text($"When a token is imprisoned, then you can pay a {jailBail} bail to free it before rolling. If you choose not to pay the bail before rolling, then the token can also be freed immediately by rolling doubles. Otherwise, the token does not move and remains imprisoned. If a token fails to escape for three turns, you must pay a {jailFine} fine to release the token for your next turn."),
                 Text("If Jail Present is off, then an imprisoned token does not count as being present on the board, which is explained later."),
                 Text("A token can also earn Jail Passes, which are automatically used to block imprisonment.")
             ])
@@ -112,7 +127,7 @@ namespace Monopoly5D
             });
 
             spec.Add(new InformationSectionOverlayItem("Cards", [
-                Text("There are two types of tiles where players must draw a card when landing: Chance and Community Chest. Chance cards have a variety of effects that can alter the game in unpredictable ways. Community Chest cards either grant you a card you can play for a special ability or provide a monetary reward or punishment."),
+                Text($"There are two types of tiles where players must draw a card when landing: {chanceName} and {communityChestName}. {chanceName} cards have a variety of effects that can alter the game in unpredictable ways. {communityChestName} cards either grant you a card you can play for a special ability or provide a monetary reward or punishment."),
                 Text("The effect a card can be found in its description. Most cards are resolved immediately upon drawing, but some cards can be kept and later played by players. This latter type of card is stored in the player's hand on the relevant timeline."),
                 new InformationRowOverlayItem([
                     new InformationOverlayRowCell(Figure(CreateHudCardFigure()), 1.0),
@@ -124,12 +139,12 @@ namespace Monopoly5D
             spec.Add(new InformationSectionOverlayItem("Timelines", [
                 Text("Every timeline is independent of the rest. They have their own tokens, properties, and banks, and actions on one timeline usually do not affect others. The rightmost board on a timeline is the present board where actions can happen, while the rest are past boards that cannot be changed."),
                 Text("Each timeline advances to the next month or board once every turn cycle, on the turn of the player who created it. Some card effects can freeze timelines, which prevents the timeline from advancing and any tokens on it from becoming active. Timelines can also be ended rarely, which acts like deleting the timeline as it stops it from advancing or changing ever again."),
-                Text("Some cards and the Multiverse Portal allow tokens to travel between timelines. They may bring money and cards along unless otherwise stated or disabled in game setup.")
+                Text($"Some cards and the {portalName} allow tokens to travel between timelines. They may bring money and cards along unless otherwise stated or disabled in game setup.")
             ]));
 
             spec.Add(new InformationSectionOverlayItem("Board Presence", [
                 Text("If a player has at least one token on a board, they are counted as present on that board. Otherwise they are absent. If the Jail Present game rule was disabled in the setup, then imprisoned tokens do not count toward board presence."),
-                Text("In general, players can only affect boards they are present on, such as by attending auctions, developing property, and playing card, and trading. Some card effects and the Crime space also depend on board presence. Players can still collect rent on boards they are absent on.")
+                Text($"In general, players can only affect boards they are present on, such as by attending auctions, developing property, playing cards, and trading. Some card effects and the {crimeName} space also depend on board presence. Players can still collect rent on boards they are absent on.")
             ])
             {
                 IsExpandedByDefault = false,
@@ -137,7 +152,7 @@ namespace Monopoly5D
             });
 
             spec.Add(new InformationSectionOverlayItem("Time Travel", [
-                Text("The Time Machine and Travel to the Future spaces along with some cards allow players to travel through time."),
+                Text($"The {timeMachineName} and {futureName} spaces along with some cards allow players to travel through time."),
                 Text("Traveling into the past follows the timeline arrow backwards, even if it goes to another timeline. The only exception is the first month 0 board, where traveling stops because there is no earlier board. Since the past cannot be changed, traveling into the past typically branches off a new timeline from the destination board. This creates a new timeline starting with the board that it was branched from, that advances on the turn of whoever caused the branch. The only exception to this is if there is already a timeline branched from the destination board that has not advanced. Then, tokens travel there rather than branching off another timeline."),
                 Text("Traveling to the future is a bit different because the future does not exist yet. This will cause tokens to disappear until reappearing when destination exists, without branching new timelines. They will appear on any timeline that has their original board in their past, including timelines that were branched after the token began traveling.")
             ]));
@@ -157,7 +172,7 @@ namespace Monopoly5D
 
             spec.Add(new InformationSectionOverlayItem("Information", [
                 Text("Most important information can be seen on boards in the world, but there are other helpful menus too. The bank buttons can be pressed on present boards to see that player's money, properties, cards, and tokens on that timeline. Present and past board backgrounds can be pressed to see that information for all players on that board. The Portfolio button allows you to quickly view your present holdings across all timelines."),
-                Text("There is also an event log keeping track of important game events. Clicking on an event in the log may either send you to the relevant location or give more details. Pressing shift+~ will take you to an expanded event log storing the last 128 events.")
+                Text($"There is also an event log keeping track of important game events. Clicking on an event in the log may either send you to the relevant location or give more details. Pressing {BindingChord(GameKeyBindingAction.FastModifier, GameKeyBindingAction.EventLog)} will take you to an expanded event log storing the last 128 events.")
             ])
             {
                 IsExpandedByDefault = false,
@@ -166,9 +181,9 @@ namespace Monopoly5D
 
             spec.Add(new InformationSectionOverlayItem("HUD And Keyboard", [
                 Text("The permanent HUD stays fixed to the screen. The left side is the timeline card rail. The right side has Submit, Trade, Portfolio, Autoroll, Rules, and Settings."),
-                Text("Default navigation uses A/D for previous/next, W/S for up/down, Shift for faster movement or skipping groups, and Enter to press the selected control. Settings > Controls shows the current bindings and allows rebinding most keys."),
-                Text("Common default hotkeys: Y Submit, T Trade, P Portfolio, O Autoroll, / Rules, Esc Settings/back, B board focus or world return, C card focus or timeline sync, Tab next active token, and 1-0 quick card or player/bank selection."),
-                Text("Camera defaults: arrow keys pan, + and - zoom, R resets, right mouse drag pans, and F11 toggles fullscreen. Ctrl+S saves to the current slot, Ctrl+R resets the current settings submenu, and Alt+F4 closes the app."),
+                Text($"Navigation uses {Binding(GameKeyBindingAction.Previous)}/{Binding(GameKeyBindingAction.Next)} for previous/next, {Binding(GameKeyBindingAction.Up)}/{Binding(GameKeyBindingAction.Down)} for up/down, {Binding(GameKeyBindingAction.FastModifier)} for faster movement or skipping groups, and {Binding(GameKeyBindingAction.Select)} to press the selected control. Settings > Controls shows the current bindings and allows rebinding most keys."),
+                Text($"Common hotkeys: {Binding(GameKeyBindingAction.Submit)} Submit, {Binding(GameKeyBindingAction.Trade)} Trade, {Binding(GameKeyBindingAction.Portfolio)} Portfolio, {Binding(GameKeyBindingAction.Autoroll)} Autoroll, {Binding(GameKeyBindingAction.Help)} Rules, {Binding(GameKeyBindingAction.Settings)} Settings/back, {Binding(GameKeyBindingAction.BoardFocus)} board focus or world return, {Binding(GameKeyBindingAction.CardFocus)} card focus or timeline sync, {Binding(GameKeyBindingAction.TabToken)} next active token, and {QuickCardBindingRange()} quick card or player/bank selection."),
+                Text($"Camera controls: {Binding(GameKeyBindingAction.CameraPanUp)}/{Binding(GameKeyBindingAction.CameraPanDown)}/{Binding(GameKeyBindingAction.CameraPanLeft)}/{Binding(GameKeyBindingAction.CameraPanRight)} pan, {Binding(GameKeyBindingAction.CameraZoomIn)} and {Binding(GameKeyBindingAction.CameraZoomOut)} zoom, {Binding(GameKeyBindingAction.ResetCamera)} resets, {Binding(GameKeyBindingAction.MouseCameraPan)} drag pans, and {Binding(GameKeyBindingAction.FullScreen)} toggles fullscreen. {Binding(GameKeyBindingAction.SaveGame)} saves to the current slot, {Binding(GameKeyBindingAction.ResetSettings)} resets the current settings submenu, and {Binding(GameKeyBindingAction.CloseGame)} closes the app."),
                 Text("Keyboard selection can be disabled in Game Options. Hotkeys still work, but selection movement is disabled. This is useful for players who prefer mostly mouse control.")
             ])
             {
@@ -180,7 +195,7 @@ namespace Monopoly5D
                 Text("Settings contains Game Options, Video Options, Controls, Save Game, Save As, Quit to Main Menu, and Quit to Desktop. Save buttons are inactive when no playable game is loaded."),
                 Text("Game Options include keyboard selection navigation, HUD event log visibility, autosave after turn, camera feel sliders, and autoroll pacing sliders."),
                 Text("Video Options include dice roll animations, token movement animations, and visual theme. Current themes include Classic, Red-Green Safe, and Light."),
-                Text("Controls lets you rebind most gameplay keys. Click a binding, then press the key or mouse button to assign it. Escape cancels rebinding; reserved safety controls cannot be rebound.")
+                Text($"Controls lets you rebind most gameplay keys. Click a binding, then press the key or mouse button to assign it. {Binding(GameKeyBindingAction.Settings)} cancels rebinding; reserved safety controls cannot be rebound.")
             ])
             {
                 IsExpandedByDefault = false,
@@ -193,6 +208,33 @@ namespace Monopoly5D
         private static InformationTextOverlayItem Text(string text)
         {
             return new InformationTextOverlayItem(text);
+        }
+
+        private string SpaceName(SpaceCategory category)
+        {
+            return _state.Definition.GetRequiredSpaceName(category);
+        }
+
+        private int SpaceValue(SpaceCategory category, int valueIndex)
+        {
+            return _state.Definition.GetRequiredSpaceValue(category, valueIndex);
+        }
+
+        private string Binding(GameKeyBindingAction action)
+        {
+            return KeyBindingCatalog.FormatBinding(_appSettings.GetBinding(action));
+        }
+
+        private string BindingChord(GameKeyBindingAction modifierAction, GameKeyBindingAction action)
+        {
+            return $"{Binding(modifierAction)}+{Binding(action)}";
+        }
+
+        private string QuickCardBindingRange()
+        {
+            string first = Binding(GameKeyBindingAction.QuickCard1);
+            string last = Binding(GameKeyBindingAction.QuickCard10);
+            return first == "1" && last == "0" ? "1-0" : $"{first}-{last}";
         }
 
         private InformationFigureOverlayItem SpaceIconFigure(SpaceCategory category, string caption)

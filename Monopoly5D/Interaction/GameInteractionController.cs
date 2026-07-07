@@ -39,11 +39,13 @@ namespace Monopoly5D
             PropertyNameCaseInsensitive = true
         };
 
+        private sealed record PendingRemoteChoice(byte PlayerId, Action<MultiplayerChoiceResponsePayload> OnResponse);
+
         private readonly GameSession _session;
         private readonly GameEngine _engine;
         private readonly GameVisuals _renderer;
         private readonly DispatcherTimer _autorollTimer;
-        private readonly Dictionary<Guid, Action<MultiplayerChoiceResponsePayload>> _pendingRemoteChoices = [];
+        private readonly Dictionary<Guid, PendingRemoteChoice> _pendingRemoteChoices = [];
         private readonly Dictionary<MultiplayerTokenReference, IDisposable> _remoteDrawnCardPreviews = [];
         private readonly Dictionary<MultiplayerTokenReference, MultiplayerCardReference> _pendingRemoteDrawnCardPreviews = [];
         private readonly HashSet<MultiplayerTokenReference> _locallyBailedTokens = [];
@@ -607,7 +609,7 @@ namespace Monopoly5D
 
         private bool HandleBoardChoiceRequested(Token token, IReadOnlyList<Board> boards, string title, Action<Board> onSelected)
         {
-            List<Board> selectableBoards = [.. boards.Where(IsSelectableChoiceBoard)];
+            List<Board> selectableBoards = [.. boards.Where(board => IsSelectableChoiceBoardForPlayer(board, token.PlayerId))];
             if (selectableBoards.Count == 0)
             {
                 return false;
@@ -664,9 +666,20 @@ namespace Monopoly5D
             if (tokenBoards.Count <= 1)
             {
                 Board targetBoard = tokenBoards.Count == 1 ? tokenBoards[0] : board;
+                if (!IsSelectableChoiceBoardForPlayer(targetBoard, token.PlayerId))
+                {
+                    return false;
+                }
+
                 _renderer.FocusCameraOnBoard(targetBoard);
                 _renderer.ShowTokenChoiceOverlay(targetBoard, tokens, title, onSelected, allowUserClose: false);
                 return true;
+            }
+
+            tokenBoards = [.. tokenBoards.Where(choiceBoard => IsSelectableChoiceBoardForPlayer(choiceBoard, token.PlayerId))];
+            if (tokenBoards.Count == 0)
+            {
+                return false;
             }
 
             _renderer.ShowBoardChoiceOverlay(tokenBoards, token.Dimension, title, selectedBoard =>
@@ -742,7 +755,7 @@ namespace Monopoly5D
 
         private bool HandleMultiversePortalChoiceRequested(Token token, IReadOnlyList<Board> destinationBoards)
         {
-            List<Board> selectableBoards = [.. destinationBoards.Where(IsSelectableChoiceBoard)];
+            List<Board> selectableBoards = [.. destinationBoards.Where(board => IsSelectableChoiceBoardForPlayer(board, token.PlayerId))];
             if (selectableBoards.Count == 0)
             {
                 return false;
@@ -773,11 +786,9 @@ namespace Monopoly5D
             return true;
         }
 
-        private bool IsSelectableChoiceBoard(Board board)
+        private bool IsSelectableChoiceBoardForPlayer(Board board, byte playerId)
         {
-            return board.Dimension >= 0
-                && board.Dimension < _engine.State.Timelines.Count
-                && !_engine.State.Timelines[board.Dimension].Ended;
+            return _engine.State.IsTimelineAvailableToPlayer(board.Dimension, playerId);
         }
 
         private bool HandleCrimeChoiceRequested(Token token, Board board, IReadOnlyList<byte> targetPlayers, int stealAmount)
@@ -862,7 +873,7 @@ namespace Monopoly5D
                 CardVisualKind.LaserRifle => GetLaserRifleTargets(board, playerId).Count > 0 && GetPlayerTokens(board, playerId).Count > 0,
                 CardVisualKind.CopperSpear => GetCopperSpearTargets(board, playerId).Count > 0,
                 CardVisualKind.ArcheologicalEvidence => GetOtherTokens(board, playerId).Count > 0,
-                CardVisualKind.PortalGun => GetPortalGunTargets(board).Count > 0 && GetPortalDestinationBoards(playerId, board.Dimension).Count > 0,
+                CardVisualKind.PortalGun => GetPortalGunTargetsWithDestinations(board, playerId).Count > 0,
                 CardVisualKind.FluxCapacitor => CanPlayFluxCapacitor(board, playerId, card),
                 CardVisualKind.DnaSplicer => GetDnaSplicerTargets(board, playerId).Count > 0,
                 CardVisualKind.CloningVat => CanPlayCloningVat(board, playerId, card),
@@ -870,7 +881,9 @@ namespace Monopoly5D
                 CardVisualKind.GreekFire => GetGreekFireTargets(board).Count > 0,
                 CardVisualKind.SuicidePod => GetPlayerTokens(board, playerId).Count > 0 && GetInheritanceTargets(board, playerId).Count > 0,
                 CardVisualKind.IceAger => TryGetTimeline(board.Dimension, out Timeline? timeline) && timeline != null && !timeline.Ended,
-                CardVisualKind.TimeDilator => _engine.State.Timelines.Any(timeline => timeline.Dimension != board.Dimension && !timeline.Ended),
+                CardVisualKind.TimeDilator => _engine.State.Timelines.Any(timeline =>
+                    timeline.Dimension != board.Dimension
+                    && !timeline.Ended),
                 _ => false
             };
         }
@@ -1031,9 +1044,10 @@ namespace Monopoly5D
 
         private void PlayPortalGun(Board board, byte playerId, Card card)
         {
-            ChooseToken(board, playerId, GetPortalGunTargets(board), "Choose a token to portal", target =>
+            List<Token> targets = GetPortalGunTargetsWithDestinations(board, playerId);
+            ChooseToken(board, playerId, targets, "Choose a token to portal", target =>
             {
-                List<Board> destinations = GetPortalDestinationBoards(target.PlayerId, board.Dimension);
+                List<Board> destinations = GetPortalDestinationBoards(target.PlayerId, board.Dimension, playerId);
                 if (destinations.Count == 0)
                 {
                     return;
@@ -1101,20 +1115,19 @@ namespace Monopoly5D
 
         private void PlayCloningVat(Board board, byte playerId, Card card)
         {
-            List<Card> samples = GetDnaSamples(board, playerId);
-            if (samples.Count == 0)
+            List<Token> tokens = GetPlayerTokens(board, playerId);
+            List<Card> samples = GetValidDnaSamples(board, playerId);
+            if (samples.Count == 0 || tokens.Count == 0)
             {
                 return;
             }
 
             ChooseCard(board, playerId, samples, "Choose DNA sample", sample =>
             {
-                List<Token> tokens = GetPlayerTokens(board, playerId);
                 ChooseToken(board, playerId, tokens, "Choose where to place the clone", token =>
                 {
-                    if (sample.Values.Count == 0
-                        || sample.Values[0] < 0
-                        || sample.Values[0] >= _engine.State.NPlayers
+                    if (!TryGetDnaSamplePlayerId(sample, out byte clonePlayerId)
+                        || _engine.State.IsPlayerBankruptOnBoard(board, clonePlayerId)
                         || playerId >= board.Cards.Length
                         || !board.Cards[playerId].Contains(sample)
                         || !TryRemoveHeldCard(board, playerId, card))
@@ -1123,7 +1136,6 @@ namespace Monopoly5D
                     }
 
                     int cost = card.Values.Count > 0 ? Math.Abs(card.Values[0]) : 200;
-                    byte clonePlayerId = (byte)sample.Values[0];
                     board.RemoveCard(playerId, sample);
                     board.ChangeMoney(playerId, -cost);
                     Token clone = new(clonePlayerId, token.Position, board);
@@ -1189,14 +1201,14 @@ namespace Monopoly5D
 
         private void PlaySuicidePod(Board board, byte playerId, Card card)
         {
+            List<byte> inheritanceTargets = GetInheritanceTargets(board, playerId);
+            if (inheritanceTargets.Count == 0)
+            {
+                return;
+            }
+
             ChooseToken(board, playerId, GetPlayerTokens(board, playerId), "Choose a token to sacrifice", token =>
             {
-                List<byte> inheritanceTargets = GetInheritanceTargets(board, playerId);
-                if (inheritanceTargets.Count == 0)
-                {
-                    return;
-                }
-
                 ChoosePlayer(
                     board,
                     playerId,
@@ -1238,7 +1250,7 @@ namespace Monopoly5D
             byte months = (byte)Math.Max(0, card.Values.Count > 0 ? card.Values[0] : 2);
             foreach (Timeline timeline in _engine.State.Timelines)
             {
-                if (timeline.Dimension != board.Dimension && !timeline.Ended)
+                if (!timeline.Ended && timeline.Dimension != board.Dimension)
                 {
                     timeline.Freeze(months);
                 }
@@ -1320,7 +1332,7 @@ namespace Monopoly5D
             int cost = card.Values.Count > 0 ? Math.Abs(card.Values[0]) : 200;
             return board.Money[playerId] >= cost
                 && GetPlayerTokens(board, playerId).Count > 0
-                && GetDnaSamples(board, playerId).Count > 0;
+                && GetValidDnaSamples(board, playerId).Count > 0;
         }
 
         private List<Token> GetPlayerTokens(Board board, byte playerId)
@@ -1336,6 +1348,12 @@ namespace Monopoly5D
         private List<Token> GetPortalGunTargets(Board board)
         {
             return [.. board.Tokens.Where(token => token.GetBoard() == board)];
+        }
+
+        private List<Token> GetPortalGunTargetsWithDestinations(Board board, byte choosingPlayerId)
+        {
+            return [.. GetPortalGunTargets(board).Where(target =>
+                GetPortalDestinationBoards(target.PlayerId, board.Dimension, choosingPlayerId).Count > 0)];
         }
 
         private List<Token> GetLaserRifleTargets(Board board, byte playerId)
@@ -1372,6 +1390,25 @@ namespace Monopoly5D
                 : [.. board.Cards[playerId].Where(IsDnaSampleCard)];
         }
 
+        private List<Card> GetValidDnaSamples(Board board, byte playerId)
+        {
+            return [.. GetDnaSamples(board, playerId).Where(card =>
+                TryGetDnaSamplePlayerId(card, out byte samplePlayerId)
+                && !_engine.State.IsPlayerBankruptOnBoard(board, samplePlayerId))];
+        }
+
+        private bool TryGetDnaSamplePlayerId(Card card, out byte playerId)
+        {
+            playerId = 0;
+            if (card.Values.Count == 0 || card.Values[0] < 0 || card.Values[0] >= _engine.State.NPlayers)
+            {
+                return false;
+            }
+
+            playerId = (byte)card.Values[0];
+            return true;
+        }
+
         private static bool IsDnaSampleCard(Card card)
         {
             return card.VisualKind is CardVisualKind.DnaSample
@@ -1404,8 +1441,9 @@ namespace Monopoly5D
         private List<byte> GetGreekFireTargets(Board board)
         {
             List<byte> targets = [];
-            for (byte spaceIndex = 0; spaceIndex < board.State.BoardSize; ++spaceIndex)
+            for (int i = 0; i < board.State.BoardSize; ++i)
             {
+                byte spaceIndex = checked((byte)i);
                 if (IsStreetCategory(_engine.State.Spaces[spaceIndex].Category) && board.PropertyValues[spaceIndex] > 2)
                 {
                     targets.Add(spaceIndex);
@@ -1448,7 +1486,7 @@ namespace Monopoly5D
             return count;
         }
 
-        private List<Board> GetPortalDestinationBoards(byte playerId, int currentDimension)
+        private List<Board> GetPortalDestinationBoards(byte movingPlayerId, int currentDimension, byte? choosingPlayerId = null)
         {
             List<Board> destinationBoards = [];
             foreach (Timeline timeline in _engine.State.Timelines)
@@ -1458,10 +1496,10 @@ namespace Monopoly5D
                     continue;
                 }
 
-                Board presentBoard = timeline.Boards[^1];
-                if (playerId < presentBoard.Bankruptcies.Length && !presentBoard.Bankruptcies[playerId])
+                if (_engine.State.IsTimelineAvailableToPlayer(timeline.Dimension, movingPlayerId)
+                    && (!choosingPlayerId.HasValue || _engine.State.IsTimelineAvailableToPlayer(timeline.Dimension, choosingPlayerId.Value)))
                 {
-                    destinationBoards.Add(presentBoard);
+                    destinationBoards.Add(timeline.Boards[^1]);
                 }
             }
 
@@ -1485,17 +1523,18 @@ namespace Monopoly5D
 
         private bool ChooseBoard(Board board, byte playerId, IReadOnlyList<Board> boards, string title, Action<Board> onSelected)
         {
-            if (boards.Count == 0)
+            List<Board> selectableBoards = [.. boards.Where(choice => IsSelectableChoiceBoardForPlayer(choice, playerId))];
+            if (selectableBoards.Count == 0)
             {
                 return false;
             }
 
             if (TryGetChoiceActorToken(board, playerId, out Token? actorToken) && actorToken != null)
             {
-                return HandleBoardChoiceRequested(actorToken, boards, title, onSelected);
+                return HandleBoardChoiceRequested(actorToken, selectableBoards, title, onSelected);
             }
 
-            _renderer.ShowBoardChoiceOverlay(boards, board.Dimension, title, onSelected, allowUserClose: false);
+            _renderer.ShowBoardChoiceOverlay(selectableBoards, board.Dimension, title, onSelected, allowUserClose: false);
             return true;
         }
 
@@ -1952,7 +1991,7 @@ namespace Monopoly5D
                 return false;
             }
 
-            _pendingRemoteChoices[request.RequestId] = onResponse;
+            _pendingRemoteChoices[request.RequestId] = new PendingRemoteChoice(token.PlayerId, onResponse);
             _ = _session.SendMultiplayerCommandAsync(
                 MultiplayerCommandTypes.ChoiceRequest,
                 JsonSerializer.Serialize(request, MultiplayerCommandJsonOptions));
@@ -1962,7 +2001,9 @@ namespace Monopoly5D
         private void ApplyChoiceRequestCommand(MultiplayerCommandMessage command)
         {
             MultiplayerChoiceRequestPayload? request = DeserializeCommandPayload<MultiplayerChoiceRequestPayload>(command);
-            if (request == null || !_renderer.CanControlPlayer(request.PlayerId))
+            if (request == null
+                || command.PlayerId != _session.Multiplayer.HostPlayerId
+                || !_renderer.CanControlPlayer(request.PlayerId))
             {
                 return;
             }
@@ -2008,12 +2049,16 @@ namespace Monopoly5D
         private void ApplyChoiceResponseCommand(MultiplayerCommandMessage command)
         {
             MultiplayerChoiceResponsePayload? response = DeserializeCommandPayload<MultiplayerChoiceResponsePayload>(command);
-            if (response == null || !_pendingRemoteChoices.Remove(response.RequestId, out Action<MultiplayerChoiceResponsePayload>? onResponse))
+            if (response == null
+                || response.PlayerId != command.PlayerId
+                || !_pendingRemoteChoices.TryGetValue(response.RequestId, out PendingRemoteChoice? pendingChoice)
+                || pendingChoice.PlayerId != command.PlayerId)
             {
                 return;
             }
 
-            onResponse(response);
+            _pendingRemoteChoices.Remove(response.RequestId);
+            pendingChoice.OnResponse(response);
         }
 
         private void ShowRemoteBoardChoice(MultiplayerChoiceRequestPayload request)
@@ -2024,6 +2069,11 @@ namespace Monopoly5D
             {
                 if (TryFindBoard(request.BoardDimensions[i], request.BoardMonths[i], out Board? board) && board != null)
                 {
+                    if (!_engine.State.IsTimelineAvailableToPlayer(board.Dimension, request.PlayerId))
+                    {
+                        continue;
+                    }
+
                     choices.Add((board, i));
                 }
             }
@@ -2249,7 +2299,8 @@ namespace Monopoly5D
                 value,
                 money,
                 cardIndices ?? [],
-                cards);
+                cards,
+                _session.Multiplayer.LocalPlayerId);
             _ = _session.SendMultiplayerCommandAsync(
                 MultiplayerCommandTypes.ChoiceResponse,
                 JsonSerializer.Serialize(response, MultiplayerCommandJsonOptions));
@@ -3082,7 +3133,16 @@ namespace Monopoly5D
                 return;
             }
 
-            TradeProposal proposal = GamePersistence.LoadTradeProposalFromJson(_engine.State, _engine, payload.ProposalJson);
+            TradeProposal proposal;
+            try
+            {
+                proposal = GamePersistence.LoadTradeProposalFromJson(_engine.State, _engine, payload.ProposalJson);
+            }
+            catch (Exception)
+            {
+                return;
+            }
+
             if (proposal.GetOtherPlayer(payload.PlayerId) == null)
             {
                 proposal.Dispose();
@@ -3135,7 +3195,18 @@ namespace Monopoly5D
 
         private static T? DeserializeCommandPayload<T>(MultiplayerCommandMessage command)
         {
-            return JsonSerializer.Deserialize<T>(command.PayloadJson, MultiplayerCommandJsonOptions);
+            try
+            {
+                return JsonSerializer.Deserialize<T>(command.PayloadJson, MultiplayerCommandJsonOptions);
+            }
+            catch (JsonException)
+            {
+                return default;
+            }
+            catch (NotSupportedException)
+            {
+                return default;
+            }
         }
 
         private void ClearRemoteDrawnCardPreview(MultiplayerTokenReference tokenReference)

@@ -120,6 +120,7 @@ namespace Monopoly5D
                 return;
             }
 
+            SetCanRoll(false);
             Board? board = GetBoard();
             board?.Tokens.Remove(this);
             board?.FutureTokens.Add(this);
@@ -161,9 +162,15 @@ namespace Monopoly5D
         // Destroys the token by removing it from game state visibility
         public void Destroy()
         {
-            Board? board = GetBoard();
-            board?.Tokens.Remove(this);
-            board?.FutureTokens.Remove(this);
+            foreach (Timeline timeline in _state.Timelines)
+            {
+                foreach (Board board in timeline.Boards)
+                {
+                    board.Tokens.Remove(this);
+                    board.FutureTokens.Remove(this);
+                }
+            }
+
             Dimension = -1;
             _state.SyncRoundActiveToken(this);
             _state.NotifyTokenUpdated(this);

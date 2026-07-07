@@ -1,5 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
@@ -19,15 +23,20 @@ namespace Monopoly5D
         private const long MaximumSignalRMessageBytes = 64L * 1024L * 1024L;
 
         private readonly string _url;
+        private readonly string _bindUrl;
+        private readonly string _advertisedUrl;
         private WebApplication? _app;
         private bool _isShared;
 
         private SignalRMultiplayerServer(string url)
         {
             _url = string.IsNullOrWhiteSpace(url) ? "http://127.0.0.1:5055" : url.Trim();
+            _bindUrl = CreateBindUrl(_url);
+            _advertisedUrl = CreateAdvertisedUrl(_url);
         }
 
         public string Url => _url;
+        public string AdvertisedUrl => _advertisedUrl;
 
         public static async Task<SignalRMultiplayerServer> StartAsync(string url, CancellationToken cancellationToken = default)
         {
@@ -52,6 +61,7 @@ namespace Monopoly5D
                     {
                         await server.StartCoreAsync(cancellationToken).ConfigureAwait(false);
                         SharedServer = server;
+                        LanMultiplayerDiscovery.StartBroadcasting(server.AdvertisedUrl);
                         return server;
                     }
                     catch (Exception ex) when (IsAddressAlreadyInUse(ex))
@@ -112,6 +122,8 @@ namespace Monopoly5D
                 {
                     await server.DisposeCoreAsync().ConfigureAwait(false);
                 }
+
+                LanMultiplayerDiscovery.StopBroadcasting();
             }
             finally
             {
@@ -163,7 +175,7 @@ namespace Monopoly5D
             {
                 Args = []
             });
-            builder.WebHost.UseUrls(_url);
+            builder.WebHost.UseUrls(_bindUrl);
             builder.Logging.ClearProviders();
             builder.Services.AddSignalR(options =>
             {
@@ -195,6 +207,75 @@ namespace Monopoly5D
             }
 
             return false;
+        }
+
+        private static string CreateBindUrl(string url)
+        {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) || uri.Port <= 0)
+            {
+                return url;
+            }
+
+            UriBuilder builder = new(uri)
+            {
+                Host = "0.0.0.0"
+            };
+            return builder.Uri.GetLeftPart(UriPartial.Authority);
+        }
+
+        private static string CreateAdvertisedUrl(string url)
+        {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) || uri.Port <= 0)
+            {
+                return url;
+            }
+
+            if (!IsLoopbackOrWildcard(uri.Host))
+            {
+                return uri.GetLeftPart(UriPartial.Authority);
+            }
+
+            string host = GetPreferredLanIPv4Address() ?? "127.0.0.1";
+            UriBuilder builder = new(uri)
+            {
+                Host = host
+            };
+            return builder.Uri.GetLeftPart(UriPartial.Authority);
+        }
+
+        private static bool IsLoopbackOrWildcard(string host)
+        {
+            return string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(host, "0.0.0.0", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(host, "*", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(host, "+", StringComparison.OrdinalIgnoreCase)
+                || (IPAddress.TryParse(host, out IPAddress? address)
+                    && (IPAddress.IsLoopback(address) || address.Equals(IPAddress.Any)));
+        }
+
+        private static string? GetPreferredLanIPv4Address()
+        {
+            try
+            {
+                return NetworkInterface.GetAllNetworkInterfaces()
+                    .Where(static networkInterface =>
+                        networkInterface.OperationalStatus == OperationalStatus.Up
+                        && networkInterface.NetworkInterfaceType != NetworkInterfaceType.Loopback
+                        && networkInterface.NetworkInterfaceType != NetworkInterfaceType.Tunnel)
+                    .SelectMany(static networkInterface => networkInterface.GetIPProperties().UnicastAddresses)
+                    .Select(static addressInfo => addressInfo.Address)
+                    .Where(static address =>
+                        address.AddressFamily == AddressFamily.InterNetwork
+                        && !IPAddress.IsLoopback(address)
+                        && !address.Equals(IPAddress.Any)
+                        && !address.ToString().StartsWith("169.254.", StringComparison.Ordinal))
+                    .Select(static address => address.ToString())
+                    .FirstOrDefault();
+            }
+            catch
+            {
+                return null;
+            }
         }
     }
 }

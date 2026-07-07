@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -59,6 +60,7 @@ namespace Monopoly5D
             string sessionId,
             byte localPlayerId,
             string playerName,
+            string clientId,
             CancellationToken cancellationToken = default)
         {
             session.ConfigureMultiplayerHost(localPlayerId);
@@ -69,7 +71,7 @@ namespace Monopoly5D
             try
             {
                 server = await SignalRMultiplayerServer.StartAsync(serverUrl, cancellationToken);
-                transport = new SignalRMultiplayerTransport(server.Url, sessionId, localPlayerId, playerName);
+                transport = new SignalRMultiplayerTransport(server.Url, sessionId, localPlayerId, playerName, clientId);
                 coordinator = new MultiplayerSessionCoordinator(session, transport, server);
                 server = null;
                 transport = null;
@@ -103,11 +105,12 @@ namespace Monopoly5D
             string sessionId,
             byte localPlayerId,
             string playerName,
+            string clientId,
             byte hostPlayerId = 0,
             CancellationToken cancellationToken = default)
         {
             session.ConfigureMultiplayerGuest(localPlayerId, hostPlayerId);
-            SignalRMultiplayerTransport? transport = new(serverUrl, sessionId, localPlayerId, playerName);
+            SignalRMultiplayerTransport? transport = new(serverUrl, sessionId, localPlayerId, playerName, clientId);
             MultiplayerSessionCoordinator? coordinator = null;
             bool completed = false;
             try
@@ -137,9 +140,10 @@ namespace Monopoly5D
             string serverUrl,
             string sessionId,
             string playerName,
+            string clientId = "",
             CancellationToken cancellationToken = default)
         {
-            SignalRMultiplayerTransport? transport = new(serverUrl, sessionId, playerName);
+            SignalRMultiplayerTransport? transport = new(serverUrl, sessionId, playerName, clientId);
             MultiplayerSessionCoordinator? coordinator = null;
             bool completed = false;
             try
@@ -319,7 +323,7 @@ namespace Monopoly5D
                     }
                     break;
                 case MultiplayerPayloadKind.Snapshot:
-                    if (_session.Multiplayer.IsGuest)
+                    if (_session.Multiplayer.IsGuest && envelope.SenderPlayerId == _session.Multiplayer.HostPlayerId)
                     {
                         QueueGuestSnapshot(envelope.PayloadJson);
                     }
@@ -339,7 +343,7 @@ namespace Monopoly5D
                 case MultiplayerPayloadKind.Command:
                     _ = RunOnGameThreadAsync(() =>
                     {
-                        MultiplayerCommandMessage? command = ApplyCommand(envelope.PayloadJson);
+                        MultiplayerCommandMessage? command = ApplyCommand(envelope.SenderPlayerId, envelope.PayloadJson);
                         if (_session.Multiplayer.IsHost && ShouldScheduleSnapshotAfterCommand(command))
                         {
                             ScheduleSnapshotBroadcast();
@@ -489,7 +493,20 @@ namespace Monopoly5D
 
         private void QueueGuestSnapshot(string payloadJson)
         {
-            MultiplayerSnapshotMessage? snapshot = JsonSerializer.Deserialize<MultiplayerSnapshotMessage>(payloadJson, SerializerOptions);
+            MultiplayerSnapshotMessage? snapshot;
+            try
+            {
+                snapshot = JsonSerializer.Deserialize<MultiplayerSnapshotMessage>(payloadJson, SerializerOptions);
+            }
+            catch (JsonException)
+            {
+                return;
+            }
+            catch (NotSupportedException)
+            {
+                return;
+            }
+
             if (snapshot == null || snapshot.Version <= Interlocked.Read(ref _lastAppliedSnapshotVersion))
             {
                 return;
@@ -540,6 +557,15 @@ namespace Monopoly5D
                     DispatcherPriority.Background);
             }
             catch (OperationCanceledException)
+            {
+            }
+            catch (JsonException)
+            {
+            }
+            catch (InvalidDataException)
+            {
+            }
+            catch (NotSupportedException)
             {
             }
         }
@@ -648,7 +674,20 @@ namespace Monopoly5D
 
         private void ApplyRemoteCursor(byte senderPlayerId, string payloadJson)
         {
-            MultiplayerCursorMessage? cursor = JsonSerializer.Deserialize<MultiplayerCursorMessage>(payloadJson, SerializerOptions);
+            MultiplayerCursorMessage? cursor;
+            try
+            {
+                cursor = JsonSerializer.Deserialize<MultiplayerCursorMessage>(payloadJson, SerializerOptions);
+            }
+            catch (JsonException)
+            {
+                return;
+            }
+            catch (NotSupportedException)
+            {
+                return;
+            }
+
             if (cursor == null)
             {
                 return;
@@ -657,16 +696,38 @@ namespace Monopoly5D
             _session.Multiplayer.UpdateRemoteCursor(senderPlayerId, new Point(cursor.WorldX, cursor.WorldY));
         }
 
-        private MultiplayerCommandMessage? ApplyCommand(string payloadJson)
+        private MultiplayerCommandMessage? ApplyCommand(byte senderPlayerId, string payloadJson)
         {
-            MultiplayerCommandMessage? command = JsonSerializer.Deserialize<MultiplayerCommandMessage>(payloadJson, SerializerOptions);
-            if (command == null)
+            MultiplayerCommandMessage? command;
+            try
+            {
+                command = JsonSerializer.Deserialize<MultiplayerCommandMessage>(payloadJson, SerializerOptions);
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+            catch (NotSupportedException)
             {
                 return null;
             }
 
-            _session.RaiseMultiplayerCommandReceived(command);
-            return command;
+            if (command == null
+                || command.PlayerId != senderPlayerId
+                || string.IsNullOrWhiteSpace(command.CommandType))
+            {
+                return null;
+            }
+
+            try
+            {
+                _session.RaiseMultiplayerCommandReceived(command);
+                return command;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
         }
 
         private static bool ShouldScheduleSnapshotAfterCommand(MultiplayerCommandMessage? command)

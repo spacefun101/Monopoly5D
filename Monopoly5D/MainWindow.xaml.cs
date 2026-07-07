@@ -301,7 +301,7 @@ namespace Monopoly5D
             snapshot.StartingCapital = options.StartingCapital;
             snapshot.TravelCarryMoneyLimit = options.TravelCarryMoneyLimit;
             snapshot.TravelCarryCardLimit = options.TravelCarryCardLimit;
-            snapshot.GameServerUrl = _onlineLobbyServerUrl;
+            snapshot.GameServerUrl = GetAdvertisedOnlineServerUrl();
             snapshot.Slots = [.. players.Select(static player => new OnlineLobbySlotSnapshot
             {
                 IsAssigned = true,
@@ -331,6 +331,7 @@ namespace Monopoly5D
                     _onlineLobbyClient?.ServerUrl ?? _onlineSetupServer?.Url ?? _onlineLobbyServerUrl,
                     localPlayerId,
                     playerName,
+                    string.IsNullOrWhiteSpace(_currentOnlineHostClientId) ? _onlineRuntimeClientId : _currentOnlineHostClientId,
                     sessionId: NormalizeMultiplayerRoomCode(roomCode));
                 return true;
             }
@@ -363,7 +364,7 @@ namespace Monopoly5D
             }
 
             Exception? unexpectedFailure = null;
-            foreach (string serverUrl in SignalRMultiplayerServer.GetCandidateUrls(DefaultMultiplayerServerUrl))
+            foreach (string serverUrl in await GetOnlineServerCandidatesAsync())
             {
                 try
                 {
@@ -597,7 +598,7 @@ namespace Monopoly5D
 
         private async Task StartOnlineHostGameAndNotifyLobbyAsync(string roomCode, byte localPlayerId, string playerName)
         {
-            string gameServerUrl = _onlineLobbyClient?.ServerUrl ?? _onlineSetupServer?.Url ?? _onlineLobbyServerUrl;
+            string gameServerUrl = GetAdvertisedOnlineServerUrl();
             bool started = await StartOnlineHostSessionAsync(roomCode, localPlayerId, playerName);
             if (!started)
             {
@@ -710,6 +711,7 @@ namespace Monopoly5D
                     gameServerUrl,
                     localPlayerId: (byte)localPlayerIndex,
                     playerName: localPlayerName,
+                    clientId: localClientId,
                     sessionId: normalizedRoomCode,
                     hostPlayerId: (byte)Math.Max(0, hostPlayerIndex));
 
@@ -766,6 +768,31 @@ namespace Monopoly5D
             return $"Unable to join online room {roomCode}.\n\n{message}";
         }
 
+        private async Task<IReadOnlyList<string>> GetOnlineServerCandidatesAsync()
+        {
+            List<string> candidates = [.. SignalRMultiplayerServer.GetCandidateUrls(DefaultMultiplayerServerUrl)];
+            foreach (string discoveredUrl in await LanMultiplayerDiscovery.DiscoverServersAsync(OnlineRunningGameProbeTimeout))
+            {
+                if (!candidates.Any(candidate =>
+                    string.Equals(candidate.TrimEnd('/'), discoveredUrl.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)))
+                {
+                    candidates.Add(discoveredUrl);
+                }
+            }
+
+            return candidates;
+        }
+
+        private string GetAdvertisedOnlineServerUrl()
+        {
+            if (_onlineSetupServer != null)
+            {
+                return _onlineSetupServer.AdvertisedUrl;
+            }
+
+            return _onlineLobbyClient?.ServerUrl ?? _onlineLobbyServerUrl;
+        }
+
         private async Task<IReadOnlyList<OnlineRunningGameSnapshot>> FindExistingOnlineGamesAsync()
         {
             string clientId = AppSettingsStore.GetOnlineClientId();
@@ -789,8 +816,7 @@ namespace Monopoly5D
 
             Task<(string ServerUrl, IReadOnlyList<OnlineRunningGameSnapshot> Games)?>[] queries =
             [
-                .. SignalRMultiplayerServer
-                    .GetCandidateUrls(DefaultMultiplayerServerUrl)
+                .. (await GetOnlineServerCandidatesAsync())
                     .Select(QueryServerAsync)
             ];
 
@@ -896,7 +922,7 @@ namespace Monopoly5D
                 HostClientId = string.IsNullOrWhiteSpace(_currentOnlineHostClientId)
                     ? _onlineRuntimeClientId
                     : _currentOnlineHostClientId,
-                ServerUrl = _onlineSetupServer?.Url ?? _onlineLobbyClient?.ServerUrl ?? _onlineLobbyServerUrl,
+                ServerUrl = GetAdvertisedOnlineServerUrl(),
                 UpdatedUtc = DateTime.UtcNow,
                 Slots =
                 [

@@ -4,7 +4,7 @@ namespace Monopoly5D
     {
         private readonly GameVisualLayout _layout;
 
-        private byte BoardSpaceCount => _layout.BoardSpaceCount;
+        private int BoardSpaceCount => _layout.BoardSpaceCount;
         private int BoardSize => _layout.BoardSize;
         private int BoardSpacing => _layout.BoardSpacing;
         private int BoardSpaceWidth => _layout.BoardSpaceWidth;

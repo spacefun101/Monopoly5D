@@ -180,5 +180,6 @@ namespace Monopoly5D
         int Value,
         int Money,
         int[] CardIndices,
-        MultiplayerCardReference[]? Cards = null);
+        MultiplayerCardReference[]? Cards = null,
+        byte PlayerId = byte.MaxValue);
 }

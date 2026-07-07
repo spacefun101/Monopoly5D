@@ -90,7 +90,7 @@ namespace Monopoly5D
 
             TextBlock descriptionText = new()
             {
-                Text = "Autoroll will roll each token that can currently roll without opening the normal roll screen. Press O to pause, and Shift+O or a manual token roll to cancel.",
+                Text = $"Autoroll will roll each token that can currently roll without opening the normal roll screen. Press {GetConfiguredKeyName(GameKeyBindingAction.Autoroll)} to pause, and {GetConfiguredKeyName(GameKeyBindingAction.FastModifier)}+{GetConfiguredKeyName(GameKeyBindingAction.Autoroll)} or a manual token roll to cancel.",
                 FontFamily = new FontFamily("Segoe UI"),
                 FontSize = DescriptionFontSize,
                 FontWeight = FontWeights.SemiBold,

@@ -13,7 +13,7 @@ namespace Monopoly5D
         public IReadOnlyList<CardDefinition> ChanceDeck { get; }
         public IReadOnlyList<CardDefinition> CommunityChestDeck { get; }
 
-        public byte BoardSize => checked((byte)Spaces.Count);
+        public int BoardSize => Spaces.Count;
 
         public GameDefinition(
             string name,
@@ -44,15 +44,31 @@ namespace Monopoly5D
 
         public byte GetRequiredSpaceIndex(SpaceCategory category)
         {
-            for (byte i = 0; i < Spaces.Count; ++i)
+            for (int i = 0; i < Spaces.Count; ++i)
             {
                 if (Spaces[i].Category == category)
                 {
-                    return i;
+                    return checked((byte)i);
                 }
             }
 
             throw new InvalidOperationException($"Game definition does not contain a {category} space.");
+        }
+
+        public SpaceDefinition GetRequiredSpace(SpaceCategory category)
+        {
+            return Spaces[GetRequiredSpaceIndex(category)];
+        }
+
+        public string GetRequiredSpaceName(SpaceCategory category)
+        {
+            return GetRequiredSpace(category).Name;
+        }
+
+        public int GetRequiredSpaceValue(SpaceCategory category, int valueIndex, int fallback = 0)
+        {
+            IReadOnlyList<int> values = GetRequiredSpace(category).Values;
+            return valueIndex >= 0 && valueIndex < values.Count ? values[valueIndex] : fallback;
         }
 
         public void Validate()

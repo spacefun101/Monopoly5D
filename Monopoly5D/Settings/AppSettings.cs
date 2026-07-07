@@ -394,6 +394,13 @@ namespace Monopoly5D
                 Key.D9 => "9",
                 Key.Enter or Key.Return => "Enter",
                 Key.Escape => "Esc",
+                Key.LeftShift or Key.RightShift => "Shift",
+                Key.LeftCtrl or Key.RightCtrl => "Ctrl",
+                Key.LeftAlt or Key.RightAlt => "Alt",
+                Key.Up => "Up",
+                Key.Down => "Down",
+                Key.Left => "Left",
+                Key.Right => "Right",
                 Key.OemPlus => "+",
                 Key.OemMinus => "-",
                 _ => key.ToString()
