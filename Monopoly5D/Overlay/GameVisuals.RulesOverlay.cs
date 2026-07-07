@@ -31,6 +31,7 @@ namespace Monopoly5D
             string jailBail = FormatMoney(SpaceValue(SpaceCategory.Jail, 1));
             string jailFine = FormatMoney(SpaceValue(SpaceCategory.Jail, 2));
             string futureTravelCost = FormatMoney(SpaceValue(SpaceCategory.TravelToTheFuture, 1));
+            string tripleRollReward = FormatMoney(GameEngine.TripleRollMoneyReward);
             spec.Add(new InformationTextOverlayItem(
                 "5D Monopoly with Multiverse Time Travel is about building wealth across branching timelines. This page is a broad manual for the current game. Exact prices, rents, card text, and current ownership are always shown on the relevant card or holdings overlay.")
             {
@@ -76,7 +77,7 @@ namespace Monopoly5D
             spec.Add(new InformationSectionOverlayItem("Dice Rolls", [
                 new InformationRowOverlayItem([
                     new InformationOverlayRowCell(Figure(CreateDiceFigure(4, 4, "Doubles")), 1.0),
-                    new InformationOverlayRowCell(Text($"Rolling doubles grants another roll. If a token rolls three doubles in a row, it attempts to go to {jailName} and become inactive. Rolling triples awards the player 3 jail passes, which are automatically used to block the token from going to {jailName}."), 1.8)
+                    new InformationOverlayRowCell(Text($"Rolling doubles grants another roll. If a token rolls three doubles in a row, it attempts to go to {jailName} and become inactive. Rolling triples awards the player {tripleRollReward} and 3 jail passes, which are automatically used to block the token from going to {jailName}."), 1.8)
                 ]),
                 Text("Before rolling, special roll cards can be played to alter the result of your roll. For example, you may add a dice, double your total, or allow you to reroll. Cards that affect the number after the roll are applied in the order they were played."),
                 Text("Some events in the game require the player to roll dice. In these situations, if doubles are rolled, then the extra roll happens immediately. The event then takes the total of all rolls as its value.")

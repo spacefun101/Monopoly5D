@@ -19,6 +19,7 @@ namespace Monopoly5D
 
         private const int ManualRollDiceCount = 2;
         private const double AutorollOverlayPollMs = 100.0;
+        private const double RemoteChoiceFollowUpHudSuppressMs = 650.0;
         private const string CommandAdvanceTurn = MultiplayerCommandTypes.AdvanceTurn;
         private const string CommandRollToken = MultiplayerCommandTypes.RollToken;
         private const string CommandBailToken = MultiplayerCommandTypes.BailToken;
@@ -2293,6 +2294,7 @@ namespace Monopoly5D
             int[]? cardIndices = null,
             MultiplayerCardReference[]? cards = null)
         {
+            _renderer.SuppressPersistentHudBriefly(TimeSpan.FromMilliseconds(RemoteChoiceFollowUpHudSuppressMs));
             MultiplayerChoiceResponsePayload response = new(
                 requestId,
                 selectionIndex,

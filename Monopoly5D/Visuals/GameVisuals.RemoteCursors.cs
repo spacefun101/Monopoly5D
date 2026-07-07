@@ -8,15 +8,20 @@ namespace Monopoly5D
 {
     internal sealed partial class GameVisuals
     {
-        private const double RemoteCursorScale = 0.72;
+        private const double RemoteCursorDefaultScale = 0.72;
         private const double RemoteCursorNaturalWidth = 24.0;
         private const double RemoteCursorNaturalHeight = 32.0;
-        private const double RemoteCursorWidth = RemoteCursorNaturalWidth * RemoteCursorScale;
-        private const double RemoteCursorHeight = RemoteCursorNaturalHeight * RemoteCursorScale;
-        private const double RemoteCursorHotspotX = 1.0 * RemoteCursorScale;
-        private const double RemoteCursorHotspotY = 1.0 * RemoteCursorScale;
-        private const double RemoteCursorLabelFontSize = 8.0;
+        private const double RemoteCursorBaseLabelFontSize = 8.0;
         private readonly Dictionary<byte, RemoteCursorVisual> _remoteCursorVisuals = [];
+        private double _lastRemoteCursorScale = double.NaN;
+
+        private double RemoteCursorScale => System.Math.Clamp(_appSettings.RemoteCursorScale, 0.40, 1.40);
+        private double RemoteCursorWidth => RemoteCursorNaturalWidth * RemoteCursorScale;
+        private double RemoteCursorHeight => RemoteCursorNaturalHeight * RemoteCursorScale;
+        private double RemoteCursorHotspotX => 1.0 * RemoteCursorScale;
+        private double RemoteCursorHotspotY => 1.0 * RemoteCursorScale;
+        private double RemoteCursorLabelFontSize => RemoteCursorBaseLabelFontSize * RemoteCursorScale / RemoteCursorDefaultScale;
+        private double RemoteCursorUiScale => RemoteCursorScale / RemoteCursorDefaultScale;
 
         internal void RefreshRemoteCursors()
         {
@@ -24,6 +29,13 @@ namespace Monopoly5D
             {
                 ClearRemoteCursorVisuals();
                 return;
+            }
+
+            double currentScale = RemoteCursorScale;
+            if (System.Math.Abs(_lastRemoteCursorScale - currentScale) > 0.001)
+            {
+                ClearRemoteCursorVisuals();
+                _lastRemoteCursorScale = currentScale;
             }
 
             HashSet<byte> visiblePlayers = [];
@@ -98,10 +110,12 @@ namespace Monopoly5D
 
         private RemoteCursorVisual CreateRemoteCursorVisual(byte playerId)
         {
+            double cursorScale = RemoteCursorScale;
+            double uiScale = RemoteCursorUiScale;
             Canvas root = new()
             {
-                Width = 180.0,
-                Height = RemoteCursorHeight + 18.0,
+                Width = 180.0 * uiScale,
+                Height = RemoteCursorHeight + 18.0 * uiScale,
                 IsHitTestVisible = false
             };
 
@@ -110,9 +124,9 @@ namespace Monopoly5D
                 Data = CreateRemoteCursorGeometry(),
                 Fill = GetRemoteCursorBrush(playerId),
                 Stroke = BorderBlack,
-                StrokeThickness = 1.5 / RemoteCursorScale,
+                StrokeThickness = 1.5 / cursorScale,
                 Stretch = Stretch.None,
-                RenderTransform = new ScaleTransform(RemoteCursorScale, RemoteCursorScale),
+                RenderTransform = new ScaleTransform(cursorScale, cursorScale),
                 IsHitTestVisible = false
             };
             cursor.RenderTransform.Freeze();
@@ -126,13 +140,13 @@ namespace Monopoly5D
                 FontWeight = FontWeights.SemiBold,
                 Foreground = LogoWhite[2],
                 Background = new SolidColorBrush(Color.FromArgb(150, 0, 0, 0)),
-                Padding = new Thickness(3.0, 0.0, 3.0, 1.0),
+                Padding = new Thickness(3.0 * uiScale, 0.0, 3.0 * uiScale, 1.0 * uiScale),
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = 112.0,
+                MaxWidth = 112.0 * uiScale,
                 IsHitTestVisible = false,
                 Visibility = _appSettings.ShowMultiplayerCursorNames ? Visibility.Visible : Visibility.Collapsed
             };
-            Canvas.SetLeft(name, RemoteCursorWidth * 0.55 + 4.0);
+            Canvas.SetLeft(name, RemoteCursorWidth * 0.55 + 4.0 * uiScale);
             Canvas.SetTop(name, RemoteCursorHeight * 0.45);
             root.Children.Add(name);
 

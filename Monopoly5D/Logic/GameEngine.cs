@@ -7,8 +7,8 @@ namespace Monopoly5D
     {
         private const double ConfiguredTokenAdvanceSpeedPixelsPerSecond = -1.0;
         private const bool AnimateTokenAdvanceByDefault = true;
-        private const int TripleRollMoneyReward = 400;
-        private const byte TripleRollJailPassReward = 3;
+        internal const int TripleRollMoneyReward = 100;
+        internal const byte TripleRollJailPassReward = 3;
         private const int AuctionHostPaymentPercent = 10;
         private sealed class EffectResolutionFrame
         {

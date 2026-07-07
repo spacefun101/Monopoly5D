@@ -16,6 +16,8 @@ namespace Monopoly5D
     {
         private ScreenHudPresenter? _screenHudPresenter;
         private bool _pendingScreenHudRebuildAfterOverlayClose;
+        private bool _temporarilySuppressPersistentHud;
+        private DispatcherTimer? _temporaryHudSuppressionTimer;
 
         private void RebuildScreenHud()
         {
@@ -105,7 +107,42 @@ namespace Monopoly5D
         {
             return _engine != null
                 && _state.NPlayers > 0
+                && !_temporarilySuppressPersistentHud
                 && _appSettings.HudVisible;
+        }
+
+        internal void SuppressPersistentHudBriefly(TimeSpan duration)
+        {
+            if (_mainWindow == null || duration <= TimeSpan.Zero)
+            {
+                return;
+            }
+
+            _temporarilySuppressPersistentHud = true;
+            DisposeScreenHud();
+            SetPersistentHudLayerVisible(false);
+
+            if (_temporaryHudSuppressionTimer == null)
+            {
+                _temporaryHudSuppressionTimer = new DispatcherTimer(DispatcherPriority.Background, _mainWindow.Dispatcher);
+                _temporaryHudSuppressionTimer.Tick += HandleTemporaryHudSuppressionTimerTick;
+            }
+
+            _temporaryHudSuppressionTimer.Stop();
+            _temporaryHudSuppressionTimer.Interval = duration;
+            _temporaryHudSuppressionTimer.Start();
+        }
+
+        private void HandleTemporaryHudSuppressionTimerTick(object? sender, EventArgs e)
+        {
+            _temporaryHudSuppressionTimer?.Stop();
+            if (!_temporarilySuppressPersistentHud)
+            {
+                return;
+            }
+
+            _temporarilySuppressPersistentHud = false;
+            RefreshHudVisibility();
         }
 
         private void SetPersistentHudLayerVisible(bool visible)

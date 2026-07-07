@@ -370,19 +370,20 @@ namespace Monopoly5D
             }
 
             Exception? unexpectedFailure = null;
-            foreach (string serverUrl in await GetOnlineServerCandidatesAsync())
+            foreach (string serverUrl in await GetOnlineServerCandidatesAsync(quickDiscovery: true))
             {
                 try
                 {
-                (SignalROnlineLobbyClient client, OnlineLobbySnapshot snapshot) =
-                    await SignalROnlineLobbyClient.JoinAsync(serverUrl, normalizedRoomCode, clientId);
-                _onlineLobbyClient = client;
-                _onlineLobbyIsHost = false;
-                _onlineLobbyServerUrl = client.ServerUrl;
-                _lastOnlineLobbySnapshot = snapshot;
-                AttachOnlineLobbyClientHandlers(client);
-                _menuPresenter?.ShowOnlineGuestSetupScreen(snapshot);
-                return OnlineJoinResult.Joined;
+                    using CancellationTokenSource joinCts = new(OnlineRunningGameProbeTimeout);
+                    (SignalROnlineLobbyClient client, OnlineLobbySnapshot snapshot) =
+                        await SignalROnlineLobbyClient.JoinAsync(serverUrl, normalizedRoomCode, clientId, joinCts.Token);
+                    _onlineLobbyClient = client;
+                    _onlineLobbyIsHost = false;
+                    _onlineLobbyServerUrl = client.ServerUrl;
+                    _lastOnlineLobbySnapshot = snapshot;
+                    AttachOnlineLobbyClientHandlers(client);
+                    _menuPresenter?.ShowOnlineGuestSetupScreen(snapshot);
+                    return OnlineJoinResult.Joined;
                 }
                 catch (Exception ex)
                 {
@@ -790,11 +791,13 @@ namespace Monopoly5D
             return $"Unable to join online room {roomCode}.\n\n{message}";
         }
 
-        private async Task<IReadOnlyList<string>> GetOnlineServerCandidatesAsync()
+        private async Task<IReadOnlyList<string>> GetOnlineServerCandidatesAsync(bool quickDiscovery = false)
         {
             List<string> candidates = [.. SignalRMultiplayerServer.GetCandidateUrls(DefaultMultiplayerServerUrl)];
             AddDistinctServerUrls(candidates, GetConfiguredOnlineServerUrls());
-            foreach (string discoveredUrl in await LanMultiplayerDiscovery.DiscoverServersAsync(OnlineRunningGameProbeTimeout))
+            foreach (string discoveredUrl in await LanMultiplayerDiscovery.DiscoverServersAsync(
+                OnlineRunningGameProbeTimeout,
+                returnAfterFirstResponse: quickDiscovery))
             {
                 AddDistinctServerUrl(candidates, discoveredUrl);
             }
@@ -907,7 +910,7 @@ namespace Monopoly5D
         private async Task<OnlineJoinResult> TryStartOnlineRunningGameFromCodeAsync(string roomCode)
         {
             Exception? unexpectedFailure = null;
-            foreach (string serverUrl in await GetOnlineServerCandidatesAsync())
+            foreach (string serverUrl in await GetOnlineServerCandidatesAsync(quickDiscovery: true))
             {
                 try
                 {

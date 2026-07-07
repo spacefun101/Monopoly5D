@@ -51,7 +51,17 @@ namespace Monopoly5D
             }
         }
 
-        public static async Task<IReadOnlyList<string>> DiscoverServersAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
+        public static Task<IReadOnlyList<string>> DiscoverServersAsync(
+            TimeSpan timeout,
+            CancellationToken cancellationToken = default)
+        {
+            return DiscoverServersAsync(timeout, returnAfterFirstResponse: false, cancellationToken);
+        }
+
+        public static async Task<IReadOnlyList<string>> DiscoverServersAsync(
+            TimeSpan timeout,
+            bool returnAfterFirstResponse,
+            CancellationToken cancellationToken = default)
         {
             HashSet<string> urls = new(StringComparer.OrdinalIgnoreCase);
             using CancellationTokenSource timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -71,6 +81,10 @@ namespace Monopoly5D
                     if (!string.IsNullOrWhiteSpace(url))
                     {
                         urls.Add(url);
+                        if (returnAfterFirstResponse)
+                        {
+                            break;
+                        }
                     }
                 }
             }

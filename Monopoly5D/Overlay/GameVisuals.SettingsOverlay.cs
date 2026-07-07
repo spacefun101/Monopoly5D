@@ -322,9 +322,11 @@ namespace Monopoly5D
             _appSettings.TokenMovementAnimationsEnabled = defaults.TokenMovementAnimationsEnabled;
             _appSettings.ShowMultiplayerCursors = defaults.ShowMultiplayerCursors;
             _appSettings.ShowMultiplayerCursorNames = defaults.ShowMultiplayerCursorNames;
+            _appSettings.RemoteCursorScale = defaults.RemoteCursorScale;
             _appSettings.VisualTheme = defaults.VisualTheme;
             _appSettings.UIScale = defaults.UIScale;
             RefreshScreenHud();
+            RefreshRemoteCursors();
             AppSettingsStore.Save(_appSettings);
             if (themeChanged && VisualThemeChangedRequested != null)
             {
@@ -577,6 +579,20 @@ namespace Monopoly5D
                         _appSettings.ShowMultiplayerCursorNames = value;
                         RefreshRemoteCursors();
                     }));
+
+                panel.Children.Add(CreateSliderOptionRow(
+                    "Remote cursor scale",
+                    "Scales other players' cursor icons and name labels.",
+                    () => _appSettings.RemoteCursorScale,
+                    value =>
+                    {
+                        _appSettings.RemoteCursorScale = value;
+                        RefreshRemoteCursors();
+                    },
+                    0.40,
+                    1.40,
+                    0.05,
+                    "0.00x"));
             }
 
             return panel;

@@ -181,6 +181,7 @@ namespace Monopoly5D
         public bool AutosaveAfterTurn { get; set; }
         public bool ShowMultiplayerCursors { get; set; } = true;
         public bool ShowMultiplayerCursorNames { get; set; } = true;
+        public double RemoteCursorScale { get; set; } = 0.72;
         public bool DiceRollAnimationsEnabled { get; set; } = true;
         public bool TokenMovementAnimationsEnabled { get; set; } = true;
         public GameVisualThemeKind VisualTheme { get; set; } = GameVisualThemeKind.Classic;
@@ -237,6 +238,7 @@ namespace Monopoly5D
             }
 
             UIScale = Math.Clamp(UIScale, 0.60, 1.60);
+            RemoteCursorScale = Math.Clamp(RemoteCursorScale, 0.40, 1.40);
             CameraPanPixelsPerTick = Math.Clamp(CameraPanPixelsPerTick, 1.0, 80.0);
             CameraFastPanMultiplier = Math.Clamp(CameraFastPanMultiplier, 1.0, 10.0);
             KeyboardZoomFactor = Math.Clamp(KeyboardZoomFactor, 1.01, 1.30);
