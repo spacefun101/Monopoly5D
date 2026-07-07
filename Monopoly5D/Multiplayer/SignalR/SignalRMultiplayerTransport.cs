@@ -162,6 +162,22 @@ namespace Monopoly5D
             await connection.InvokeAsync("RegisterRunningGame", _sessionId, json, cancellationToken).ConfigureAwait(false);
         }
 
+        public async Task RegisterRunningGameAliasAsync(
+            string joinCode,
+            OnlineRunningGameSnapshot snapshot,
+            CancellationToken cancellationToken = default)
+        {
+            HubConnection? connection = _connection;
+            if (connection == null || connection.State != HubConnectionState.Connected)
+            {
+                NotifyConnectionLost("The multiplayer host connection was lost.");
+                return;
+            }
+
+            string json = JsonSerializer.Serialize(snapshot, SerializerOptions);
+            await connection.InvokeAsync("RegisterRunningGameAlias", _sessionId, joinCode, json, cancellationToken).ConfigureAwait(false);
+        }
+
         public async ValueTask DisposeAsync()
         {
             HubConnection? connection = _connection;

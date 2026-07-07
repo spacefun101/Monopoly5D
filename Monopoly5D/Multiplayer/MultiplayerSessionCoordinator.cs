@@ -230,6 +230,14 @@ namespace Monopoly5D
             return _transport.RegisterRunningGameAsync(snapshot, cancellationToken);
         }
 
+        public Task RegisterRunningGameAliasAsync(
+            string joinCode,
+            OnlineRunningGameSnapshot snapshot,
+            CancellationToken cancellationToken = default)
+        {
+            return _transport.RegisterRunningGameAliasAsync(joinCode, snapshot, cancellationToken);
+        }
+
         public async Task SendCommandAsync(string commandType, string payloadJson, CancellationToken cancellationToken = default)
         {
             if (!_session.Multiplayer.IsEnabled || string.IsNullOrWhiteSpace(commandType))

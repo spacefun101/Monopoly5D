@@ -668,7 +668,7 @@ namespace Monopoly5D
                 return !_hasCompletedRoll
                     && !_isAnimating
                     && _playerId < _board.Cards.Length
-                    && _board.HasPresentPlayer(_playerId)
+                    && (!_board.State.StrictPresence || _board.HasPresentPlayer(_playerId))
                     && _board.Cards[_playerId].Contains(card)
                     && (card.VisualKind != CardVisualKind.ObjectVaporizer || _diceCount > 1)
                     && IsRollCard(card);

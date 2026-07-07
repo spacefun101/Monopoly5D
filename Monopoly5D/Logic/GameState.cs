@@ -20,6 +20,7 @@ namespace Monopoly5D
         public bool HardBankruptcy { get; set; }
         public bool JailPresent { get; set; } = true;
         public bool ForceAuctions { get; set; }
+        public bool StrictPresence { get; set; } = true;
         public byte WinCondition { get; set; }
         public int TravelCarryMoneyLimit { get; set; } = 1000;
         public int TravelCarryCardLimit { get; set; } = 3;

@@ -283,7 +283,7 @@ namespace Monopoly5D
                 || playerId >= board.Money.Length
                 || playerId >= board.Bankruptcies.Length
                 || board.Bankruptcies[playerId]
-                || !board.HasPresentPlayer(playerId)
+                || (State.StrictPresence && !board.HasPresentPlayer(playerId))
                 || board.Money[playerId] < amount)
             {
                 return false;
@@ -435,6 +435,11 @@ namespace Monopoly5D
                 && board.Money[playerId] >= GetStreetPrice(spaceIndex);
         }
 
+        private bool HasPropertyManagementAccess(Board board, byte playerId)
+        {
+            return !State.StrictPresence || board.HasPresentPlayer(playerId);
+        }
+
         internal bool TryBuyStreet(Board board, byte playerId, byte spaceIndex)
         {
             if (!CanBuyStreet(board, playerId, spaceIndex))
@@ -452,7 +457,7 @@ namespace Monopoly5D
         {
             return !State.IsGameEnded
                 && IsStreetOwnedBy(board, spaceIndex, playerId)
-                && board.HasPresentPlayer(playerId)
+                && HasPropertyManagementAccess(board, playerId)
                 && board.CanBuildHouse(spaceIndex)
                 && board.Money[playerId] >= GetStreetHouseCost(spaceIndex);
         }
@@ -476,7 +481,7 @@ namespace Monopoly5D
             int upgradeCost = GetStreetBlockUpgradeCost(board, spaceIndex);
             return !State.IsGameEnded
                 && IsStreetOwnedBy(board, spaceIndex, playerId)
-                && board.HasPresentPlayer(playerId)
+                && HasPropertyManagementAccess(board, playerId)
                 && board.CanUpgradeBlock(spaceIndex)
                 && upgradeCost > 0
                 && board.Money[playerId] >= upgradeCost;
@@ -517,7 +522,7 @@ namespace Monopoly5D
         {
             return !State.IsGameEnded
                 && IsStreetOwnedBy(board, spaceIndex, playerId)
-                && board.HasPresentPlayer(playerId)
+                && HasPropertyManagementAccess(board, playerId)
                 && board.PropertyValues[spaceIndex] == 0
                 && board.Money[playerId] >= GetStreetMortgageValue(spaceIndex);
         }
@@ -539,7 +544,7 @@ namespace Monopoly5D
         {
             return !State.IsGameEnded
                 && IsStreetOwnedBy(board, spaceIndex, playerId)
-                && board.HasPresentPlayer(playerId)
+                && HasPropertyManagementAccess(board, playerId)
                 && board.PropertyValues[spaceIndex] is 1 or 2
                 && !HasHouseOnAnotherStreetInBlock(board, spaceIndex);
         }
@@ -561,7 +566,7 @@ namespace Monopoly5D
         {
             return !State.IsGameEnded
                 && IsStreetOwnedBy(board, spaceIndex, playerId)
-                && board.HasPresentPlayer(playerId)
+                && HasPropertyManagementAccess(board, playerId)
                 && board.PropertyValues[spaceIndex] > 2
                 && (board.CanRemoveHouse(spaceIndex) || board.CanDowngradeBlock(spaceIndex));
         }
@@ -663,7 +668,7 @@ namespace Monopoly5D
             for (int offset = 0; offset < State.NPlayers; ++offset)
             {
                 byte playerId = (byte)((start + offset) % State.NPlayers);
-                if (!presentPlayers.Contains(playerId)
+                if ((State.StrictPresence && !presentPlayers.Contains(playerId))
                     || playerId >= board.Bankruptcies.Length
                     || board.Bankruptcies[playerId]
                     || State.BankruptPlayers.Contains(playerId))
@@ -718,7 +723,7 @@ namespace Monopoly5D
         {
             return !State.IsGameEnded
                 && IsSharedPropertyOwnedBy(board, spaceIndex, playerId)
-                && board.HasPresentPlayer(playerId)
+                && HasPropertyManagementAccess(board, playerId)
                 && board.PropertyValues[spaceIndex] == 0
                 && board.Money[playerId] >= GetSpaceValue(spaceIndex, 1);
         }
@@ -740,7 +745,7 @@ namespace Monopoly5D
         {
             return !State.IsGameEnded
                 && IsSharedPropertyOwnedBy(board, spaceIndex, playerId)
-                && board.HasPresentPlayer(playerId)
+                && HasPropertyManagementAccess(board, playerId)
                 && board.PropertyValues[spaceIndex] != 0;
         }
 

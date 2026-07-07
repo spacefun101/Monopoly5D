@@ -65,7 +65,7 @@ namespace Monopoly5D
             List<byte> participants = [];
             for (byte playerId = 0; playerId < _state.NPlayers; ++playerId)
             {
-                if (board.HasPresentPlayer(playerId)
+                if ((!_state.StrictPresence || board.HasPresentPlayer(playerId))
                     && playerId < board.Bankruptcies.Length
                     && !board.Bankruptcies[playerId])
                 {
@@ -694,7 +694,7 @@ namespace Monopoly5D
                     && row.PlayerId < _board.Money.Length
                     && row.PlayerId < _board.Bankruptcies.Length
                     && !_board.Bankruptcies[row.PlayerId]
-                    && _board.HasPresentPlayer(row.PlayerId)
+                    && (!_owner._state.StrictPresence || _board.HasPresentPlayer(row.PlayerId))
                     && _board.Money[row.PlayerId] >= amount;
                 row.DonateButton.IsDeactivated = !canDonate;
             }

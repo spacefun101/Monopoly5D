@@ -1268,7 +1268,7 @@ namespace Monopoly5D
                 && playerId == _engine.State.PlayerTurn
                 && playerId < board.Cards.Length
                 && playerId < board.Bankruptcies.Length
-                && board.HasPresentPlayer(playerId)
+                && (!_engine.State.StrictPresence || board.HasPresentPlayer(playerId))
                 && !board.Bankruptcies[playerId]
                 && !board.State.BankruptPlayers.Contains(playerId)
                 && board.Cards[playerId].Contains(card);

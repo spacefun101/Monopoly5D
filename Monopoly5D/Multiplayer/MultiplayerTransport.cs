@@ -33,5 +33,6 @@ namespace Monopoly5D
         Task SendAsync(MultiplayerEnvelope envelope, CancellationToken cancellationToken = default);
         Task RequestSnapshotAsync(CancellationToken cancellationToken = default);
         Task RegisterRunningGameAsync(OnlineRunningGameSnapshot snapshot, CancellationToken cancellationToken = default);
+        Task RegisterRunningGameAliasAsync(string joinCode, OnlineRunningGameSnapshot snapshot, CancellationToken cancellationToken = default);
     }
 }

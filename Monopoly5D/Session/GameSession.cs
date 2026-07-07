@@ -184,6 +184,15 @@ public sealed class GameSession : IDisposable, IAsyncDisposable
                 ?? Task.CompletedTask;
         }
 
+        internal Task RegisterOnlineRunningGameAliasAsync(
+            string joinCode,
+            OnlineRunningGameSnapshot snapshot,
+            CancellationToken cancellationToken = default)
+        {
+            return _multiplayerCoordinator?.RegisterRunningGameAliasAsync(joinCode, snapshot, cancellationToken)
+                ?? Task.CompletedTask;
+        }
+
         internal Task SendMultiplayerCommandAsync(
             string commandType,
             string payloadJson,

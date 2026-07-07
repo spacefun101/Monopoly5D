@@ -907,6 +907,23 @@ namespace Monopoly5D.Trading
                 return false;
             }
 
+            if (OfferingPlayer >= State.NPlayers
+                || ReceivingPlayer >= State.NPlayers
+                || OfferingPlayer >= board.Bankruptcies.Length
+                || ReceivingPlayer >= board.Bankruptcies.Length
+                || board.Bankruptcies[OfferingPlayer]
+                || board.Bankruptcies[ReceivingPlayer]
+                || State.BankruptPlayers.Contains(OfferingPlayer)
+                || State.BankruptPlayers.Contains(ReceivingPlayer))
+            {
+                return false;
+            }
+
+            if (!State.StrictPresence)
+            {
+                return true;
+            }
+
             List<byte> presentPlayers = board.GetPresentPlayers();
             return presentPlayers.Contains(OfferingPlayer)
                 && presentPlayers.Contains(ReceivingPlayer);

@@ -117,6 +117,48 @@ namespace Monopoly5D
             }
         }
 
+        public static async Task<OnlineRunningGameSnapshot> GetRunningGameAsync(
+            string serverUrl,
+            string sessionId,
+            CancellationToken cancellationToken = default)
+        {
+            string hubUrl = $"{(string.IsNullOrWhiteSpace(serverUrl) ? "http://127.0.0.1:5055" : serverUrl.Trim()).TrimEnd('/')}/multiplayer";
+            HubConnection connection = new HubConnectionBuilder()
+                .WithUrl(hubUrl)
+                .Build();
+            try
+            {
+                await connection.StartAsync(cancellationToken).ConfigureAwait(false);
+                string json = await connection.InvokeAsync<string>(
+                    "GetRunningGame",
+                    sessionId,
+                    cancellationToken).ConfigureAwait(false);
+                return JsonSerializer.Deserialize<OnlineRunningGameSnapshot>(json, SerializerOptions)
+                    ?? throw new InvalidOperationException("Invalid running game snapshot.");
+            }
+            finally
+            {
+                try
+                {
+                    using CancellationTokenSource stopCts = new(DisconnectTimeout);
+                    await connection.StopAsync(stopCts.Token).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // This is a short-lived query connection; cleanup is best-effort.
+                }
+
+                try
+                {
+                    await connection.DisposeAsync().AsTask().WaitAsync(DisconnectTimeout).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Ignore late disposal failures during a menu query.
+                }
+            }
+        }
+
         public Task PublishSnapshotAsync(OnlineLobbySnapshot snapshot, CancellationToken cancellationToken = default)
         {
             RoomCode = snapshot.RoomCode;

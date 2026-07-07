@@ -38,6 +38,8 @@ namespace Monopoly5D
         public const string TradeRemoveDraft = "TradeRemoveDraft";
         public const string PlayHeldCard = "PlayHeldCard";
         public const string ChatMessage = "ChatMessage";
+        public const string PlayerKicked = "PlayerKicked";
+        public const string PlayerClaimed = "PlayerClaimed";
     }
 
     internal enum MultiplayerChoiceKind
@@ -142,6 +144,10 @@ namespace Monopoly5D
         byte? ToPlayer,
         string Text,
         DateTime SentUtc);
+
+    internal sealed record MultiplayerPlayerManagementCommandPayload(
+        byte PlayerId,
+        string ClientId);
 
     internal sealed record MultiplayerTokenReference(
         int Dimension,

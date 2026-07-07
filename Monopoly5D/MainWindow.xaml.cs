@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -65,6 +66,7 @@ namespace Monopoly5D
         private const double WheelEpsilon = 0.01;
         private const double DesktopShutdownWatchdogSeconds = 4.0;
         private const string DefaultMultiplayerServerUrl = "http://127.0.0.1:5055";
+        private const string MultiplayerServerUrlsEnvironmentVariable = "MONOPOLY5D_MULTIPLAYER_SERVER_URLS";
         private static readonly TimeSpan OnlineRunningGameProbeTimeout = TimeSpan.FromMilliseconds(750);
         private bool _desktopShutdownWatchdogStarted;
         private bool _isQuittingToMainMenu;
@@ -225,6 +227,7 @@ namespace Monopoly5D
             else
             {
                 _currentOnlineSessionId = string.Empty;
+                _currentOnlineJoinCode = string.Empty;
                 _currentOnlineHostClientId = string.Empty;
                 _currentOnlinePlayerClientIds = [];
             }
@@ -249,6 +252,7 @@ namespace Monopoly5D
             _session.Engine.StartGame((byte)players.Count, options.HardBankruptcy, options.WinCondition);
             _session.State.JailPresent = options.JailPresent;
             _session.State.ForceAuctions = options.ForceAuctions;
+            _session.State.StrictPresence = options.StrictPresence;
             _session.State.TravelCarryMoneyLimit = options.TravelCarryMoneyLimit;
             _session.State.TravelCarryCardLimit = options.TravelCarryCardLimit;
             AttachMultiplayerSnapshotMetadataHandler(_session);
@@ -297,6 +301,7 @@ namespace Monopoly5D
             snapshot.HardBankruptcy = options.HardBankruptcy;
             snapshot.JailPresent = options.JailPresent;
             snapshot.ForceAuctions = options.ForceAuctions;
+            snapshot.StrictPresence = options.StrictPresence;
             snapshot.WinCondition = options.WinCondition;
             snapshot.StartingCapital = options.StartingCapital;
             snapshot.TravelCarryMoneyLimit = options.TravelCarryMoneyLimit;
@@ -312,6 +317,7 @@ namespace Monopoly5D
             })];
             _lastOnlineLobbySnapshot = snapshot;
             _currentOnlineSessionId = NormalizeMultiplayerRoomCode(options.OnlineRoomCode);
+            _currentOnlineJoinCode = _currentOnlineSessionId;
             _currentOnlineHostClientId = string.IsNullOrWhiteSpace(snapshot.HostClientId)
                 ? _onlineRuntimeClientId
                 : snapshot.HostClientId;
@@ -394,6 +400,12 @@ namespace Monopoly5D
                 }
             }
 
+            OnlineJoinResult runningGameResult = await TryStartOnlineRunningGameFromCodeAsync(normalizedRoomCode);
+            if (runningGameResult != OnlineJoinResult.NotFound)
+            {
+                return runningGameResult;
+            }
+
             if (unexpectedFailure != null)
             {
                 MessageBox.Show(
@@ -425,6 +437,11 @@ namespace Monopoly5D
                 || message.Contains("connection refused", StringComparison.OrdinalIgnoreCase)
                 || message.Contains("No connection could be made", StringComparison.OrdinalIgnoreCase)
                 || message.Contains("Connection refused", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsRunningGameNotFoundException(Exception exception)
+        {
+            return FlattenExceptionMessages(exception).Contains("No running online game", StringComparison.OrdinalIgnoreCase);
         }
 
         private static string FlattenExceptionMessages(Exception exception)
@@ -675,6 +692,7 @@ namespace Monopoly5D
             int hostPlayerIndex = assignedSlots.FindIndex(slot =>
                 string.Equals(slot.ClientId, snapshot.HostClientId, StringComparison.OrdinalIgnoreCase));
             _currentOnlineSessionId = normalizedRoomCode;
+            _currentOnlineJoinCode = normalizedRoomCode;
             _currentOnlineHostClientId = snapshot.HostClientId;
             _currentOnlinePlayerClientIds = [.. assignedSlots.Select(static slot => slot.ClientId)];
             if (localPlayerIndex < 0 || localPlayerIndex >= assignedSlots.Count)
@@ -714,6 +732,10 @@ namespace Monopoly5D
                     clientId: localClientId,
                     sessionId: normalizedRoomCode,
                     hostPlayerId: (byte)Math.Max(0, hostPlayerIndex));
+
+                string claimPayload = JsonSerializer.Serialize(
+                    new MultiplayerPlayerManagementCommandPayload((byte)localPlayerIndex, localClientId));
+                await guestSession.SendMultiplayerCommandAsync(MultiplayerCommandTypes.PlayerClaimed, claimPayload);
 
                 _menuOverlayRenderer?.Dispose();
                 _menuOverlayRenderer = null;
@@ -771,16 +793,55 @@ namespace Monopoly5D
         private async Task<IReadOnlyList<string>> GetOnlineServerCandidatesAsync()
         {
             List<string> candidates = [.. SignalRMultiplayerServer.GetCandidateUrls(DefaultMultiplayerServerUrl)];
+            AddDistinctServerUrls(candidates, GetConfiguredOnlineServerUrls());
             foreach (string discoveredUrl in await LanMultiplayerDiscovery.DiscoverServersAsync(OnlineRunningGameProbeTimeout))
             {
-                if (!candidates.Any(candidate =>
-                    string.Equals(candidate.TrimEnd('/'), discoveredUrl.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)))
-                {
-                    candidates.Add(discoveredUrl);
-                }
+                AddDistinctServerUrl(candidates, discoveredUrl);
             }
 
             return candidates;
+        }
+
+        private static IEnumerable<string> GetConfiguredOnlineServerUrls()
+        {
+            string raw = Environment.GetEnvironmentVariable(MultiplayerServerUrlsEnvironmentVariable) ?? string.Empty;
+            return raw.Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(NormalizeConfiguredOnlineServerUrl)
+                .Where(static url => !string.IsNullOrWhiteSpace(url));
+        }
+
+        private static string NormalizeConfiguredOnlineServerUrl(string url)
+        {
+            url = url.Trim();
+            if (string.IsNullOrWhiteSpace(url))
+            {
+                return string.Empty;
+            }
+
+            return url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                    ? url
+                    : $"http://{url}";
+        }
+
+        private static void AddDistinctServerUrls(List<string> candidates, IEnumerable<string> urls)
+        {
+            foreach (string url in urls)
+            {
+                AddDistinctServerUrl(candidates, url);
+            }
+        }
+
+        private static void AddDistinctServerUrl(List<string> candidates, string url)
+        {
+            if (string.IsNullOrWhiteSpace(url)
+                || candidates.Any(candidate =>
+                    string.Equals(candidate.TrimEnd('/'), url.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)))
+            {
+                return;
+            }
+
+            candidates.Add(url);
         }
 
         private string GetAdvertisedOnlineServerUrl()
@@ -843,12 +904,127 @@ namespace Monopoly5D
             return [.. gamesByKey.Values.OrderByDescending(static game => game.UpdatedUtc)];
         }
 
+        private async Task<OnlineJoinResult> TryStartOnlineRunningGameFromCodeAsync(string roomCode)
+        {
+            Exception? unexpectedFailure = null;
+            foreach (string serverUrl in await GetOnlineServerCandidatesAsync())
+            {
+                try
+                {
+                    using CancellationTokenSource queryCts = new(OnlineRunningGameProbeTimeout);
+                    OnlineRunningGameSnapshot game =
+                        await SignalROnlineLobbyClient.GetRunningGameAsync(serverUrl, roomCode, queryCts.Token);
+                    if (string.IsNullOrWhiteSpace(game.ServerUrl))
+                    {
+                        game.ServerUrl = serverUrl;
+                    }
+
+                    return TryStartOnlineGuestGameFromRunningGame(game, showWarnings: false);
+                }
+                catch (Exception ex)
+                {
+                    if (IsRunningGameNotFoundException(ex) || IsSetupHostUnavailableException(ex))
+                    {
+                        continue;
+                    }
+
+                    unexpectedFailure ??= ex;
+                }
+            }
+
+            if (unexpectedFailure != null)
+            {
+                MessageBox.Show(
+                    this,
+                    CreateJoinFailureMessage(roomCode, unexpectedFailure),
+                    "Multiplayer Join Failed",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+                return OnlineJoinResult.ConnectionFailed;
+            }
+
+            return OnlineJoinResult.NotFound;
+        }
+
         private void StartOnlineGuestGameFromRunningGame(OnlineRunningGameSnapshot runningGame)
         {
-            _onlineLobbyLocalClientId = ResolveRunningGameClientId(runningGame);
+            _ = TryStartOnlineGuestGameFromRunningGame(runningGame, showWarnings: true);
+        }
+
+        private OnlineJoinResult TryStartOnlineGuestGameFromRunningGame(OnlineRunningGameSnapshot runningGame, bool showWarnings)
+        {
+            if (TryResolveRunningGameAssignedClientId(runningGame, allowPersistentFallback: false, out string assignedClientId))
+            {
+                _onlineLobbyLocalClientId = assignedClientId;
+                StartOnlineGuestGameFromRunningGameSnapshot(runningGame);
+                return OnlineJoinResult.Joined;
+            }
+
+            List<int> claimableSlots = [.. runningGame.Slots
+                .Select((slot, index) => (slot, index))
+                .Where(static item =>
+                    item.slot.IsAssigned
+                    && !item.slot.IsDeleted
+                    && string.IsNullOrWhiteSpace(item.slot.ClientId))
+                .Select(static item => item.index)];
+
+            if (claimableSlots.Count == 1)
+            {
+                ClaimAbandonedRunningGameSlot(runningGame, claimableSlots[0]);
+                return OnlineJoinResult.Joined;
+            }
+
+            if (claimableSlots.Count > 1)
+            {
+                _menuPresenter?.ShowClaimAbandonedPlayerScreen(runningGame, claimableSlots, ClaimAbandonedRunningGameSlot);
+                return OnlineJoinResult.Joined;
+            }
+
+            if (TryResolveRunningGameAssignedClientId(runningGame, allowPersistentFallback: true, out assignedClientId))
+            {
+                _onlineLobbyLocalClientId = assignedClientId;
+                StartOnlineGuestGameFromRunningGameSnapshot(runningGame);
+                return OnlineJoinResult.Joined;
+            }
+
+            if (showWarnings)
+            {
+                _menuPresenter?.ShowOnlineJoinRejectedScreen();
+            }
+
+            return OnlineJoinResult.NotAllowed;
+        }
+
+        private void ClaimAbandonedRunningGameSlot(OnlineRunningGameSnapshot runningGame, int slotIndex)
+        {
+            if (slotIndex < 0 || slotIndex >= runningGame.Slots.Count)
+            {
+                _menuPresenter?.ShowOnlineJoinRejectedScreen();
+                return;
+            }
+
+            OnlineLobbySlotSnapshot slot = runningGame.Slots[slotIndex];
+            if (!slot.IsAssigned || slot.IsDeleted || !string.IsNullOrWhiteSpace(slot.ClientId))
+            {
+                _menuPresenter?.ShowOnlineJoinRejectedScreen();
+                return;
+            }
+
+            slot.ClientId = _onlineRuntimeClientId;
+            slot.IsConnected = true;
+            _onlineLobbyLocalClientId = _onlineRuntimeClientId;
+            StartOnlineGuestGameFromRunningGameSnapshot(runningGame);
+        }
+
+        private void StartOnlineGuestGameFromRunningGameSnapshot(OnlineRunningGameSnapshot runningGame)
+        {
+            string joinCode = NormalizeMultiplayerRoomCode(
+                string.IsNullOrWhiteSpace(runningGame.PublicJoinCode)
+                    ? runningGame.SessionId
+                    : runningGame.PublicJoinCode);
             OnlineLobbySnapshot snapshot = new()
             {
-                RoomCode = runningGame.SessionId,
+                RoomCode = joinCode,
                 HostClientId = runningGame.HostClientId,
                 GameServerUrl = runningGame.ServerUrl,
                 Slots = [.. runningGame.Slots]
@@ -856,15 +1032,32 @@ namespace Monopoly5D
             StartOnlineGuestGameFromLobby(snapshot);
         }
 
-        private string ResolveRunningGameClientId(OnlineRunningGameSnapshot runningGame)
+        private bool TryResolveRunningGameAssignedClientId(
+            OnlineRunningGameSnapshot runningGame,
+            bool allowPersistentFallback,
+            out string clientId)
         {
-            string persistentClientId = AppSettingsStore.GetOnlineClientId();
-            OnlineLobbySlotSnapshot? slot =
-                runningGame.Slots.FirstOrDefault(slot => OnlineClientIdMatches(slot.ClientId, _onlineRuntimeClientId))
-                ?? runningGame.Slots.FirstOrDefault(slot => OnlineClientIdMatches(slot.ClientId, persistentClientId));
-            return string.IsNullOrWhiteSpace(slot?.ClientId)
-                ? _onlineRuntimeClientId
-                : slot.ClientId;
+            clientId = string.Empty;
+            OnlineLobbySlotSnapshot? slot = runningGame.Slots.FirstOrDefault(slot =>
+                slot.IsAssigned
+                && !slot.IsDeleted
+                && string.Equals(slot.ClientId?.Trim(), _onlineRuntimeClientId, StringComparison.OrdinalIgnoreCase));
+            if (slot == null && allowPersistentFallback)
+            {
+                string persistentClientId = AppSettingsStore.GetOnlineClientId();
+                slot = runningGame.Slots.FirstOrDefault(slot =>
+                    slot.IsAssigned
+                    && !slot.IsDeleted
+                    && OnlineClientIdMatches(slot.ClientId, persistentClientId));
+            }
+
+            if (string.IsNullOrWhiteSpace(slot?.ClientId))
+            {
+                return false;
+            }
+
+            clientId = slot.ClientId;
+            return true;
         }
 
         private static bool OnlineClientIdMatches(string candidateClientId, string queryClientId)
@@ -898,6 +1091,12 @@ namespace Monopoly5D
             try
             {
                 await _session.RegisterOnlineRunningGameAsync(snapshot);
+                string joinCode = NormalizeMultiplayerRoomCode(_currentOnlineJoinCode);
+                if (!string.IsNullOrWhiteSpace(joinCode)
+                    && !string.Equals(joinCode, snapshot.SessionId, StringComparison.OrdinalIgnoreCase))
+                {
+                    await _session.RegisterOnlineRunningGameAliasAsync(joinCode, snapshot);
+                }
             }
             catch
             {
@@ -918,6 +1117,10 @@ namespace Monopoly5D
             return new OnlineRunningGameSnapshot
             {
                 SessionId = NormalizeMultiplayerRoomCode(_currentOnlineSessionId),
+                PublicJoinCode = NormalizeMultiplayerRoomCode(
+                    string.IsNullOrWhiteSpace(_currentOnlineJoinCode)
+                        ? _currentOnlineSessionId
+                        : _currentOnlineJoinCode),
                 SaveName = saveName,
                 HostClientId = string.IsNullOrWhiteSpace(_currentOnlineHostClientId)
                     ? _onlineRuntimeClientId
@@ -931,6 +1134,7 @@ namespace Monopoly5D
                         IsAssigned = true,
                         IsConnected = index == _session?.Multiplayer.LocalPlayerId
                             || (_session?.Multiplayer.IsConnected((byte)index) ?? false),
+                        IsDeleted = _session?.State.IsPlayerGloballyBankrupt((byte)index) == true,
                         ClientId = index < clientIds.Length ? clientIds[index] : string.Empty,
                         Name = index < names.Length ? names[index] : $"Player{index + 1}",
                         ColorIndex = index < colors.Length ? colors[index] : (byte)(index % 8)
@@ -1028,8 +1232,112 @@ namespace Monopoly5D
         {
             session.MultiplayerSnapshotMetadataReceived -= HandleMultiplayerSnapshotMetadataReceived;
             session.MultiplayerHostDisconnected -= HandleMultiplayerHostDisconnected;
+            session.MultiplayerCommandReceived -= HandleMainWindowMultiplayerCommandReceived;
             session.MultiplayerSnapshotMetadataReceived += HandleMultiplayerSnapshotMetadataReceived;
             session.MultiplayerHostDisconnected += HandleMultiplayerHostDisconnected;
+            session.MultiplayerCommandReceived += HandleMainWindowMultiplayerCommandReceived;
+        }
+
+        private void HandleMainWindowMultiplayerCommandReceived(MultiplayerCommandMessage command)
+        {
+            if (_session == null)
+            {
+                return;
+            }
+
+            switch (command.CommandType)
+            {
+                case MultiplayerCommandTypes.PlayerKicked:
+                    HandlePlayerKickedCommand(command);
+                    break;
+                case MultiplayerCommandTypes.PlayerClaimed:
+                    HandlePlayerClaimedCommand(command);
+                    break;
+            }
+        }
+
+        private void HandlePlayerKickedCommand(MultiplayerCommandMessage command)
+        {
+            if (_session == null || command.PlayerId != _session.Multiplayer.HostPlayerId)
+            {
+                return;
+            }
+
+            MultiplayerPlayerManagementCommandPayload? payload =
+                TryDeserializeCommandPayload<MultiplayerPlayerManagementCommandPayload>(command.PayloadJson);
+            if (payload == null
+                || payload.PlayerId >= _currentOnlinePlayerClientIds.Length
+                || string.IsNullOrWhiteSpace(payload.ClientId))
+            {
+                return;
+            }
+
+            _currentOnlinePlayerClientIds[payload.PlayerId] = string.Empty;
+
+            _session.MarkPlayerDisconnected(payload.PlayerId);
+
+            bool kickedThisClient = _session.Multiplayer.LocalPlayerId == payload.PlayerId
+                && (OnlineClientIdMatches(payload.ClientId, _onlineRuntimeClientId)
+                    || OnlineClientIdMatches(payload.ClientId, AppSettingsStore.GetOnlineClientId()));
+            if (!kickedThisClient)
+            {
+                return;
+            }
+
+            Dispatcher.BeginInvoke(async () =>
+            {
+                await QuitToMainMenuCoreAsync();
+                _menuPresenter?.ShowOnlineKickedScreen();
+            });
+        }
+
+        private async void HandlePlayerClaimedCommand(MultiplayerCommandMessage command)
+        {
+            if (_session?.Multiplayer.IsHost != true)
+            {
+                return;
+            }
+
+            MultiplayerPlayerManagementCommandPayload? payload =
+                TryDeserializeCommandPayload<MultiplayerPlayerManagementCommandPayload>(command.PayloadJson);
+            if (payload == null
+                || payload.PlayerId != command.PlayerId
+                || payload.PlayerId >= _session.State.NPlayers
+                || _session.State.IsPlayerGloballyBankrupt(payload.PlayerId)
+                || string.IsNullOrWhiteSpace(payload.ClientId))
+            {
+                return;
+            }
+
+            string[] clientIds = EnsureOnlinePlayerClientIds(_session.State.NPlayers);
+            string existingClientId = payload.PlayerId < clientIds.Length ? clientIds[payload.PlayerId] : string.Empty;
+            if (!string.IsNullOrWhiteSpace(existingClientId)
+                && !OnlineClientIdMatches(existingClientId, payload.ClientId)
+                && !OnlineClientIdMatches(payload.ClientId, existingClientId))
+            {
+                return;
+            }
+
+            clientIds[payload.PlayerId] = payload.ClientId.Trim();
+            _currentOnlinePlayerClientIds = clientIds;
+            _session.MarkPlayerConnected(payload.PlayerId);
+            await RegisterCurrentOnlineRunningGameAsync();
+        }
+
+        private static T? TryDeserializeCommandPayload<T>(string payloadJson)
+        {
+            try
+            {
+                return JsonSerializer.Deserialize<T>(payloadJson);
+            }
+            catch (JsonException)
+            {
+                return default;
+            }
+            catch (NotSupportedException)
+            {
+                return default;
+            }
         }
 
         private void HandleMultiplayerSnapshotMetadataReceived(SaveGameMetadata metadata)
@@ -1811,6 +2119,9 @@ namespace Monopoly5D
             renderer.QuitToDesktopRequested -= RequestQuitToDesktop;
             renderer.VisualThemeChangedRequested -= RefreshVisualTheme;
             renderer.FullScreenToggleRequested -= ToggleFullScreen;
+            renderer.OnlinePlayerKickRequested -= HandleOnlinePlayerKickRequested;
+            renderer.OnlinePlayerDeleteRequested -= HandleOnlinePlayerDeleteRequested;
+            renderer.OnlineJoinCodeNewRequested = null;
 
             renderer.SaveGameRequested += SaveSession;
             renderer.SaveAsRequested += ShowSaveSlotMenuFromSettings;
@@ -1819,6 +2130,126 @@ namespace Monopoly5D
             renderer.QuitToDesktopRequested += RequestQuitToDesktop;
             renderer.VisualThemeChangedRequested += RefreshVisualTheme;
             renderer.FullScreenToggleRequested += ToggleFullScreen;
+            renderer.OnlinePlayerManagementSnapshotRequested = CreateOnlinePlayerManagementSnapshot;
+            renderer.OnlineJoinCodeNewRequested = HandleOnlineJoinCodeNewRequested;
+            renderer.OnlinePlayerKickRequested += HandleOnlinePlayerKickRequested;
+            renderer.OnlinePlayerDeleteRequested += HandleOnlinePlayerDeleteRequested;
+        }
+
+        private OnlinePlayerManagementSnapshot CreateOnlinePlayerManagementSnapshot()
+        {
+            int playerCount = _session?.State.NPlayers ?? _playerNames.Length;
+            string[] names = GetActivePlayerNames();
+            byte[] colors = GetActivePlayerColors();
+            string[] clientIds = EnsureOnlinePlayerClientIds(playerCount);
+            byte localPlayerId = _session?.Multiplayer.LocalPlayerId ?? 0;
+            string hostClientId = string.IsNullOrWhiteSpace(_currentOnlineHostClientId)
+                ? _onlineRuntimeClientId
+                : _currentOnlineHostClientId;
+
+            OnlinePlayerManagementSnapshot snapshot = new()
+            {
+                RoomCode = string.IsNullOrWhiteSpace(_currentOnlineJoinCode)
+                    ? NormalizeMultiplayerRoomCode(_currentOnlineSessionId)
+                    : NormalizeMultiplayerRoomCode(_currentOnlineJoinCode)
+            };
+
+            for (int i = 0; i < playerCount; ++i)
+            {
+                byte playerId = (byte)i;
+                bool deleted = _session?.State.IsPlayerGloballyBankrupt(playerId) == true;
+                string clientId = i < clientIds.Length ? clientIds[i] : string.Empty;
+                snapshot.Players.Add(new OnlinePlayerManagementEntry
+                {
+                    PlayerId = playerId,
+                    Name = i < names.Length && !string.IsNullOrWhiteSpace(names[i]) ? names[i] : $"Player{i + 1}",
+                    ColorIndex = i < colors.Length ? colors[i] : (byte)(i % 8),
+                    IsConnected = _session?.Multiplayer.IsConnected(playerId) == true,
+                    IsHost = OnlineClientIdMatches(clientId, hostClientId) || OnlineClientIdMatches(hostClientId, clientId),
+                    IsLocalHost = playerId == localPlayerId,
+                    IsAbandoned = !deleted && string.IsNullOrWhiteSpace(clientId),
+                    IsDeleted = deleted
+                });
+            }
+
+            return snapshot;
+        }
+
+        private bool IsOnlineHostPlayer(byte playerId)
+        {
+            int playerCount = _session?.State.NPlayers ?? _currentOnlinePlayerClientIds.Length;
+            if (playerId >= playerCount)
+            {
+                return false;
+            }
+
+            string[] clientIds = EnsureOnlinePlayerClientIds(playerCount);
+            string playerClientId = playerId < clientIds.Length ? clientIds[playerId] : string.Empty;
+            string hostClientId = string.IsNullOrWhiteSpace(_currentOnlineHostClientId)
+                ? _onlineRuntimeClientId
+                : _currentOnlineHostClientId;
+            return OnlineClientIdMatches(playerClientId, hostClientId)
+                || OnlineClientIdMatches(hostClientId, playerClientId);
+        }
+
+        private async void HandleOnlinePlayerKickRequested(byte playerId)
+        {
+            if (_session?.Multiplayer.IsHost != true
+                || playerId >= _session.State.NPlayers
+                || playerId == _session.Multiplayer.LocalPlayerId
+                || IsOnlineHostPlayer(playerId)
+                || _session.State.IsPlayerGloballyBankrupt(playerId))
+            {
+                return;
+            }
+
+            string[] clientIds = EnsureOnlinePlayerClientIds(_session.State.NPlayers);
+            string kickedClientId = playerId < clientIds.Length ? clientIds[playerId] : string.Empty;
+            if (playerId < clientIds.Length)
+            {
+                clientIds[playerId] = string.Empty;
+            }
+
+            _currentOnlinePlayerClientIds = clientIds;
+            _session.MarkPlayerDisconnected(playerId);
+            _session.Renderer?.RefreshMultiplayerContext();
+            await RegisterCurrentOnlineRunningGameAsync();
+
+            if (!string.IsNullOrWhiteSpace(kickedClientId))
+            {
+                string payload = JsonSerializer.Serialize(
+                    new MultiplayerPlayerManagementCommandPayload(playerId, kickedClientId));
+                await _session.SendMultiplayerCommandAsync(MultiplayerCommandTypes.PlayerKicked, payload);
+            }
+        }
+
+        private async void HandleOnlinePlayerDeleteRequested(byte playerId)
+        {
+            if (_session?.Multiplayer.IsHost != true
+                || playerId >= _session.State.NPlayers
+                || playerId == _session.Multiplayer.LocalPlayerId
+                || IsOnlineHostPlayer(playerId)
+                || _session.State.IsPlayerGloballyBankrupt(playerId))
+            {
+                return;
+            }
+
+            _session.Engine.Bankrupt(playerId);
+            _session.Renderer?.RefreshMultiplayerContext();
+            await RegisterCurrentOnlineRunningGameAsync();
+        }
+
+        private string? HandleOnlineJoinCodeNewRequested()
+        {
+            if (_session?.Multiplayer.IsHost != true)
+            {
+                return null;
+            }
+
+            string newCode = OnlineLobbyService.GenerateUnusedRoomCode();
+            _currentOnlineJoinCode = NormalizeMultiplayerRoomCode(newCode);
+            _ = RegisterCurrentOnlineRunningGameAsync();
+            return _currentOnlineJoinCode;
         }
 
         private async void RequestHostSynchronization()

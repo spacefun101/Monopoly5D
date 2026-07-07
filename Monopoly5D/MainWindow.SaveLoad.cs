@@ -18,6 +18,7 @@ namespace Monopoly5D
         private int? _currentSaveSlot;
         private string _currentSaveMode = SaveGameMetadata.LocalGameMode;
         private string _currentOnlineSessionId = string.Empty;
+        private string _currentOnlineJoinCode = string.Empty;
         private string _currentOnlineHostClientId = string.Empty;
         private string[] _currentOnlinePlayerClientIds = [];
         private int? _pendingInitialSaveSlot;
@@ -427,6 +428,7 @@ namespace Monopoly5D
                 || !string.Equals(metadata.GameMode, SaveGameMetadata.OnlineGameMode, StringComparison.OrdinalIgnoreCase))
             {
                 _currentOnlineSessionId = string.Empty;
+                _currentOnlineJoinCode = string.Empty;
                 _currentOnlineHostClientId = string.Empty;
                 _currentOnlinePlayerClientIds = [];
                 return;
@@ -441,6 +443,7 @@ namespace Monopoly5D
             {
                 _currentOnlineSessionId = NormalizeMultiplayerRoomCode(Guid.NewGuid().ToString("N"));
             }
+            _currentOnlineJoinCode = _currentOnlineSessionId;
 
             _currentOnlineHostClientId = string.IsNullOrWhiteSpace(metadata.OnlineHostClientId)
                 ? localClientId

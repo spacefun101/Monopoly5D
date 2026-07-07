@@ -25,6 +25,7 @@ namespace Monopoly5D
         private GameButton? _pendingRebindButton;
         private Action? _activeSettingsResetAction;
         private bool _cheatsUnlocked;
+        private bool _managePlayersRoomCodeVisible;
 
         internal event Action? SaveGameRequested;
         internal event Action? SaveAsRequested;
@@ -33,6 +34,10 @@ namespace Monopoly5D
         internal event Action? QuitToDesktopRequested;
         internal event Action? VisualThemeChangedRequested;
         internal event Action? FullScreenToggleRequested;
+        internal event Action<byte>? OnlinePlayerKickRequested;
+        internal event Action<byte>? OnlinePlayerDeleteRequested;
+        internal Func<string?>? OnlineJoinCodeNewRequested { get; set; }
+        internal Func<OnlinePlayerManagementSnapshot>? OnlinePlayerManagementSnapshotRequested { get; set; }
 
         public bool DiceRollAnimationsEnabled => _appSettings.DiceRollAnimationsEnabled;
 
@@ -232,6 +237,25 @@ namespace Monopoly5D
             });
             spec.Add(new InformationVisualOverlayItem(CreateControlsPanel));
             return ShowSettingsInformationOverlay(spec, CancelPendingRebind, ResetControlsAndReopen);
+        }
+
+        private InformationOverlaySurface ShowManagePlayersOverlay()
+        {
+            InformationOverlaySpec spec = new("Manage Players")
+            {
+                PanelWidthRatio = 0.74,
+                UseLinearButtonNavigation = true
+            };
+
+            spec.Add(new InformationTextOverlayItem("Use this host-only panel to invite replacements, kick a connection from a player slot, or permanently remove a player from the game.")
+            {
+                FontSize = 18.0,
+                LineHeight = 24.0,
+                TextAlignment = TextAlignment.Center,
+                Margin = new Thickness(0.0, 0.0, 0.0, 12.0)
+            });
+            spec.Add(new InformationVisualOverlayItem(CreateManagePlayersPanel));
+            return ShowSettingsInformationOverlay(spec);
         }
 
         private InformationOverlaySurface ShowSettingsInformationOverlay(
@@ -563,6 +587,181 @@ namespace Monopoly5D
             StackPanel panel = CreateOptionStackPanel();
             panel.Children.Add(CreateThemeOptionRow());
             return panel;
+        }
+
+        private FrameworkElement CreateManagePlayersPanel()
+        {
+            OnlinePlayerManagementSnapshot snapshot = OnlinePlayerManagementSnapshotRequested?.Invoke()
+                ?? new OnlinePlayerManagementSnapshot();
+            StackPanel panel = CreateOptionStackPanel();
+            panel.Children.Add(CreateManagePlayersRoomCodeRow(snapshot.RoomCode));
+
+            foreach (OnlinePlayerManagementEntry entry in snapshot.Players)
+            {
+                panel.Children.Add(CreateManagePlayerRow(entry));
+            }
+
+            return panel;
+        }
+
+        private FrameworkElement CreateManagePlayersRoomCodeRow(string roomCode)
+        {
+            Grid row = new()
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Margin = new Thickness(0.0, 0.0, 0.0, 20.0)
+            };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120.0, GridUnitType.Pixel) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120.0, GridUnitType.Pixel) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120.0, GridUnitType.Pixel) });
+
+            string displayCode = string.IsNullOrWhiteSpace(roomCode)
+                ? "No active room code"
+                : _managePlayersRoomCodeVisible ? roomCode : new string('*', roomCode.Length);
+            StackPanel labelStack = new()
+            {
+                Orientation = Orientation.Vertical,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0.0, 0.0, 18.0, 0.0)
+            };
+            labelStack.Children.Add(CreateSettingsOptionLabel("Room Code", 24.0, FontWeights.SemiBold));
+            labelStack.Children.Add(CreateSettingsOptionLabel(displayCode, 34.0, FontWeights.Bold));
+            Grid.SetColumn(labelStack, 0);
+            row.Children.Add(labelStack);
+
+            GameButton newButton = CreateSettingsTextButton("New", 104.0, SettingsOptionButtonHeight, 20.0);
+            newButton.IsDeactivated = string.IsNullOrWhiteSpace(roomCode) || OnlineJoinCodeNewRequested == null;
+            newButton.Clicked += _ =>
+            {
+                string? newCode = OnlineJoinCodeNewRequested?.Invoke();
+                if (!string.IsNullOrWhiteSpace(newCode))
+                {
+                    _managePlayersRoomCodeVisible = true;
+                    ReopenSettingsOverlay(ShowManagePlayersOverlay);
+                }
+            };
+            FrameworkElement newVisual = newButton.Visual;
+            newVisual.Margin = new Thickness(0.0, 0.0, 8.0, 0.0);
+            newVisual.HorizontalAlignment = HorizontalAlignment.Right;
+            Grid.SetColumn(newVisual, 1);
+            row.Children.Add(newVisual);
+
+            GameButton toggleButton = CreateSettingsTextButton(_managePlayersRoomCodeVisible ? "Hide" : "Show", 104.0, SettingsOptionButtonHeight, 20.0);
+            toggleButton.Clicked += _ =>
+            {
+                _managePlayersRoomCodeVisible = !_managePlayersRoomCodeVisible;
+                ReopenSettingsOverlay(ShowManagePlayersOverlay);
+            };
+            FrameworkElement toggleVisual = toggleButton.Visual;
+            toggleVisual.Margin = new Thickness(0.0, 0.0, 8.0, 0.0);
+            toggleVisual.HorizontalAlignment = HorizontalAlignment.Right;
+            Grid.SetColumn(toggleVisual, 2);
+            row.Children.Add(toggleVisual);
+
+            GameButton copyButton = CreateSettingsTextButton("Copy", 104.0, SettingsOptionButtonHeight, 20.0);
+            copyButton.IsDeactivated = string.IsNullOrWhiteSpace(roomCode);
+            copyButton.Clicked += _ =>
+            {
+                if (!string.IsNullOrWhiteSpace(roomCode))
+                {
+                    Clipboard.SetText(roomCode);
+                }
+            };
+            FrameworkElement copyVisual = copyButton.Visual;
+            copyVisual.HorizontalAlignment = HorizontalAlignment.Right;
+            Grid.SetColumn(copyVisual, 3);
+            row.Children.Add(copyVisual);
+            return row;
+        }
+
+        private FrameworkElement CreateManagePlayerRow(OnlinePlayerManagementEntry entry)
+        {
+            Grid row = new()
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                MinHeight = 70.0,
+                Margin = new Thickness(0.0, 0.0, 0.0, 12.0)
+            };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(54.0, GridUnitType.Pixel) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(128.0, GridUnitType.Pixel) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(128.0, GridUnitType.Pixel) });
+
+            Ellipse colorDot = new()
+            {
+                Width = 38.0,
+                Height = 38.0,
+                Fill = entry.ColorIndex < PlayerColors.Length ? PlayerColors[entry.ColorIndex][1] : BankruptcyGray[1],
+                Stroke = LogoWhite[1],
+                StrokeThickness = 2.0,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Left
+            };
+            Grid.SetColumn(colorDot, 0);
+            row.Children.Add(colorDot);
+
+            StackPanel textStack = new()
+            {
+                Orientation = Orientation.Vertical,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0.0, 0.0, 18.0, 0.0)
+            };
+            textStack.Children.Add(CreateSettingsOptionLabel(entry.Name, 24.0, FontWeights.SemiBold));
+            TextBlock status = CreateSettingsOptionLabel(GetManagePlayerStatus(entry), 15.0, FontWeights.Normal);
+            status.Opacity = 0.82;
+            textStack.Children.Add(status);
+            Grid.SetColumn(textStack, 1);
+            row.Children.Add(textStack);
+
+            if (!entry.IsHost)
+            {
+                GameButton kickButton = CreateSettingsTextButton("Kick", 112.0, SettingsOptionButtonHeight, 20.0);
+                kickButton.IsDeactivated = entry.IsDeleted || entry.IsAbandoned;
+                kickButton.Clicked += _ =>
+                {
+                    OnlinePlayerKickRequested?.Invoke(entry.PlayerId);
+                    ReopenSettingsOverlay(ShowManagePlayersOverlay);
+                };
+                FrameworkElement kickVisual = kickButton.Visual;
+                kickVisual.HorizontalAlignment = HorizontalAlignment.Right;
+                kickVisual.Margin = new Thickness(0.0, 0.0, 8.0, 0.0);
+                Grid.SetColumn(kickVisual, 2);
+                row.Children.Add(kickVisual);
+            }
+
+            GameButton deleteButton = CreateSettingsTextButton("Delete", 112.0, SettingsOptionButtonHeight, 18.0);
+            deleteButton.IsDeactivated = entry.IsHost || entry.IsLocalHost || entry.IsDeleted;
+            deleteButton.Clicked += _ =>
+            {
+                OnlinePlayerDeleteRequested?.Invoke(entry.PlayerId);
+                ReopenSettingsOverlay(ShowManagePlayersOverlay);
+            };
+            FrameworkElement deleteVisual = deleteButton.Visual;
+            deleteVisual.HorizontalAlignment = HorizontalAlignment.Right;
+            Grid.SetColumn(deleteVisual, 3);
+            row.Children.Add(deleteVisual);
+            return row;
+        }
+
+        private static string GetManagePlayerStatus(OnlinePlayerManagementEntry entry)
+        {
+            if (entry.IsLocalHost)
+            {
+                return "Host";
+            }
+
+            if (entry.IsDeleted)
+            {
+                return entry.IsConnected ? "Removed, watching" : "Removed";
+            }
+
+            if (entry.IsAbandoned)
+            {
+                return "Abandoned, claimable";
+            }
+
+            return entry.IsConnected ? "Connected" : "Disconnected";
         }
 
         private FrameworkElement CreateThemeOptionRow()
@@ -1088,6 +1287,11 @@ namespace Monopoly5D
                 AddButton("Video Options", () => _owner.ShowVideoOptionsOverlay());
                 AddButton("Controls", () => _owner.ShowControlsOverlay());
                 bool hasPlayableState = _owner.HasPlayableState();
+                if (hasPlayableState && _owner.IsMultiplayerHost)
+                {
+                    AddButton("Manage Players", () => _owner.ShowManagePlayersOverlay());
+                }
+
                 if (hasPlayableState && _owner.CanSaveOrLoad)
                 {
                     AddButton("Save Game", () => _owner.SaveGameRequested?.Invoke());

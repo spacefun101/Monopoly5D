@@ -12,7 +12,7 @@ namespace Monopoly5D
     {
         private sealed record ConnectionInfo(string SessionId, byte PlayerId, string PlayerName, string ClientId);
         private sealed record LobbyConnectionInfo(string RoomCode, string ClientId);
-        private sealed record RunningGameInfo(string SessionId, string HostConnectionId, string SnapshotJson);
+        private sealed record RunningGameInfo(string SessionId, string HostConnectionId, string SnapshotJson, string PublicJoinCode);
 
         private static readonly ConcurrentDictionary<string, ConnectionInfo> Connections = [];
         private static readonly ConcurrentDictionary<string, LobbyConnectionInfo> LobbyConnections = [];
@@ -27,6 +27,17 @@ namespace Monopoly5D
         public async Task JoinSession(string sessionId, byte playerId, string playerName, string clientId)
         {
             sessionId = NormalizeSessionId(sessionId);
+            if (RunningGames.TryGetValue(sessionId, out RunningGameInfo? runningGameInfo))
+            {
+                string publicJoinCode = NormalizeSessionId(runningGameInfo.PublicJoinCode);
+                if (!string.Equals(sessionId, publicJoinCode, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new HubException("No running online game is using that code.");
+                }
+
+                sessionId = runningGameInfo.SessionId;
+            }
+
             playerName = string.IsNullOrWhiteSpace(playerName) ? $"Player{playerId + 1}" : playerName.Trim();
             clientId = NormalizeClientId(clientId);
 
@@ -88,7 +99,25 @@ namespace Monopoly5D
             NormalizeLobbySlotsForRunningGame(snapshot);
             ValidateRunningGameRegistration(sessionId, snapshot);
             snapshotJson = JsonSerializer.Serialize(snapshot, SerializerOptions);
-            RunningGames[sessionId] = new RunningGameInfo(sessionId, Context.ConnectionId, snapshotJson);
+            UpsertRunningGameAliases(sessionId, Context.ConnectionId, snapshotJson);
+            return Task.CompletedTask;
+        }
+
+        public Task RegisterRunningGameAlias(string sessionId, string aliasSessionId, string snapshotJson)
+        {
+            sessionId = NormalizeSessionId(sessionId);
+            aliasSessionId = NormalizeSessionId(aliasSessionId);
+            OnlineRunningGameSnapshot snapshot = DeserializeRunningGameSnapshot(snapshotJson);
+            snapshot.SessionId = sessionId;
+            NormalizeLobbySlotsForRunningGame(snapshot);
+            ValidateRunningGameRegistration(sessionId, snapshot);
+            snapshotJson = JsonSerializer.Serialize(snapshot, SerializerOptions);
+            UpsertRunningGameAliases(sessionId, Context.ConnectionId, snapshotJson, aliasSessionId, aliasSessionId);
+            if (!string.Equals(aliasSessionId, sessionId, StringComparison.OrdinalIgnoreCase))
+            {
+                RunningGames[aliasSessionId] = new RunningGameInfo(sessionId, Context.ConnectionId, snapshotJson, aliasSessionId);
+            }
+
             return Task.CompletedTask;
         }
 
@@ -125,12 +154,41 @@ namespace Monopoly5D
                     && OnlineClientIdMatches(slot.ClientId, normalizedClientId));
                 if (includesClient)
                 {
+                    snapshot.SessionId = gameInfo.SessionId;
+                    snapshot.PublicJoinCode = gameInfo.PublicJoinCode;
                     games.Add(snapshot);
                 }
             }
 
             string json = JsonSerializer.Serialize(games, SerializerOptions);
             return Task.FromResult(json);
+        }
+
+        public Task<string> GetRunningGame(string sessionId)
+        {
+            sessionId = NormalizeSessionId(sessionId);
+            if (!RunningGames.TryGetValue(sessionId, out RunningGameInfo? gameInfo))
+            {
+                throw new HubException("No running online game is using that code.");
+            }
+
+            string publicJoinCode = NormalizeSessionId(gameInfo.PublicJoinCode);
+            if (!string.Equals(sessionId, publicJoinCode, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new HubException("No running online game is using that code.");
+            }
+
+            if (!Connections.ContainsKey(gameInfo.HostConnectionId))
+            {
+                RunningGames.TryRemove(sessionId, out _);
+                throw new HubException("No running online game is using that code.");
+            }
+
+            OnlineRunningGameSnapshot snapshot = DeserializeRunningGameSnapshot(gameInfo.SnapshotJson);
+            snapshot.SessionId = gameInfo.SessionId;
+            snapshot.PublicJoinCode = gameInfo.PublicJoinCode;
+            NormalizeLobbySlotsForRunningGame(snapshot);
+            return Task.FromResult(JsonSerializer.Serialize(snapshot, SerializerOptions));
         }
 
         public async Task RegisterLobbyRoom(string roomCode, string clientId, string snapshotJson)
@@ -294,6 +352,7 @@ namespace Monopoly5D
         public async Task LeaveSession(string sessionId, byte playerId)
         {
             sessionId = NormalizeSessionId(sessionId);
+            sessionId = ResolveConnectedSessionId(sessionId);
             RemoveRunningGameIfHostedByThisConnection(sessionId);
             Connections.TryRemove(Context.ConnectionId, out _);
             await Groups.RemoveFromGroupAsync(Context.ConnectionId, sessionId);
@@ -307,9 +366,16 @@ namespace Monopoly5D
         public Task SendEnvelope(string sessionId, string envelopeJson)
         {
             sessionId = NormalizeSessionId(sessionId);
+            sessionId = ResolveConnectedSessionId(sessionId);
             if (!Connections.TryGetValue(Context.ConnectionId, out ConnectionInfo? connection)
                 || !string.Equals(connection.SessionId, sessionId, StringComparison.OrdinalIgnoreCase))
             {
+                return Task.CompletedTask;
+            }
+
+            if (!IsConnectionAuthorizedForRunningGame(sessionId, connection))
+            {
+                Connections.TryRemove(Context.ConnectionId, out _);
                 return Task.CompletedTask;
             }
 
@@ -373,6 +439,19 @@ namespace Monopoly5D
                 connection.SessionId == sessionId && connection.PlayerId == playerId);
         }
 
+        private static string ResolveConnectedSessionId(string sessionId)
+        {
+            if (!RunningGames.TryGetValue(sessionId, out RunningGameInfo? gameInfo))
+            {
+                return sessionId;
+            }
+
+            string publicJoinCode = NormalizeSessionId(gameInfo.PublicJoinCode);
+            return string.Equals(sessionId, publicJoinCode, StringComparison.OrdinalIgnoreCase)
+                ? gameInfo.SessionId
+                : sessionId;
+        }
+
         private static byte[] GetCurrentPlayers(string sessionId)
         {
             return [.. Connections.Values
@@ -403,8 +482,38 @@ namespace Monopoly5D
                 }
 
                 OnlineLobbySlotSnapshot slot = snapshot.Slots[playerId];
-                if (!slot.IsAssigned
-                    || !OnlineClientIdsCompatible(slot.ClientId, clientId))
+                if (!slot.IsAssigned)
+                {
+                    throw new HubException("That player is not part of this online game.");
+                }
+
+                if (HasDuplicateClaim(sessionId, playerId, clientId))
+                {
+                    throw new HubException("That player slot is already connected by another client.");
+                }
+
+                if (slot.IsDeleted)
+                {
+                    if (string.IsNullOrWhiteSpace(slot.ClientId)
+                        || !OnlineClientIdsCompatible(slot.ClientId, clientId))
+                    {
+                        throw new HubException("That player has been removed from this online game.");
+                    }
+                }
+                else if (string.IsNullOrWhiteSpace(slot.ClientId))
+                {
+                    if (string.IsNullOrWhiteSpace(clientId))
+                    {
+                        throw new HubException("This client cannot claim that abandoned player slot.");
+                    }
+
+                    slot.ClientId = clientId;
+                    slot.IsConnected = true;
+                    snapshot.SessionId = gameInfo.SessionId;
+                    string updatedSnapshotJson = JsonSerializer.Serialize(snapshot, SerializerOptions);
+                    UpsertRunningGameAliases(gameInfo.SessionId, gameInfo.HostConnectionId, updatedSnapshotJson);
+                }
+                else if (!OnlineClientIdsCompatible(slot.ClientId, clientId))
                 {
                     throw new HubException("This client is not assigned to that player slot.");
                 }
@@ -418,14 +527,49 @@ namespace Monopoly5D
                 throw new HubException("No running game roster is available for that player slot.");
             }
 
-            bool duplicateClaim = Connections.Values.Any(connection =>
-                string.Equals(connection.SessionId, sessionId, StringComparison.OrdinalIgnoreCase)
-                && connection.PlayerId == playerId
-                && !OnlineClientIdsCompatible(connection.ClientId, clientId));
-            if (duplicateClaim)
+            if (HasDuplicateClaim(sessionId, playerId, clientId))
             {
                 throw new HubException("That player slot is already connected by another client.");
             }
+        }
+
+        private static bool HasDuplicateClaim(string sessionId, byte playerId, string clientId)
+        {
+            return Connections.Values.Any(connection =>
+                string.Equals(connection.SessionId, sessionId, StringComparison.OrdinalIgnoreCase)
+                && connection.PlayerId == playerId
+                && !OnlineClientIdsCompatible(connection.ClientId, clientId));
+        }
+
+        private static bool IsConnectionAuthorizedForRunningGame(string sessionId, ConnectionInfo connection)
+        {
+            if (!RunningGames.TryGetValue(sessionId, out RunningGameInfo? gameInfo))
+            {
+                return true;
+            }
+
+            try
+            {
+                OnlineRunningGameSnapshot snapshot = DeserializeRunningGameSnapshot(gameInfo.SnapshotJson);
+                return IsConnectionAuthorizedForSnapshot(snapshot, connection);
+            }
+            catch (HubException)
+            {
+                return false;
+            }
+        }
+
+        private static bool IsConnectionAuthorizedForSnapshot(OnlineRunningGameSnapshot snapshot, ConnectionInfo connection)
+        {
+            if (connection.PlayerId >= snapshot.Slots.Count)
+            {
+                return false;
+            }
+
+            OnlineLobbySlotSnapshot slot = snapshot.Slots[connection.PlayerId];
+            return slot.IsAssigned
+                && !string.IsNullOrWhiteSpace(slot.ClientId)
+                && OnlineClientIdsCompatible(slot.ClientId, connection.ClientId);
         }
 
         private static bool OnlineClientIdMatches(string candidateClientId, string queryClientId)
@@ -492,10 +636,83 @@ namespace Monopoly5D
         private void RemoveRunningGameIfHostedByThisConnection(string sessionId)
         {
             sessionId = NormalizeSessionId(sessionId);
-            if (RunningGames.TryGetValue(sessionId, out RunningGameInfo? gameInfo)
-                && string.Equals(gameInfo.HostConnectionId, Context.ConnectionId, StringComparison.Ordinal))
+            foreach ((string key, RunningGameInfo gameInfo) in RunningGames.ToArray())
             {
-                RunningGames.TryRemove(sessionId, out _);
+                if (string.Equals(gameInfo.SessionId, sessionId, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(gameInfo.HostConnectionId, Context.ConnectionId, StringComparison.Ordinal))
+                {
+                    RunningGames.TryRemove(key, out _);
+                }
+            }
+        }
+
+        private static void UpsertRunningGameAliases(
+            string sessionId,
+            string hostConnectionId,
+            string snapshotJson,
+            string? activeAliasSessionId = null,
+            string? publicJoinCode = null)
+        {
+            publicJoinCode = NormalizeSessionId(publicJoinCode ?? GetCurrentPublicJoinCode(sessionId));
+            RunningGameInfo updatedInfo = new(sessionId, hostConnectionId, snapshotJson, publicJoinCode);
+            bool updatedExisting = false;
+            foreach ((string key, RunningGameInfo existingInfo) in RunningGames.ToArray())
+            {
+                if (string.Equals(existingInfo.SessionId, sessionId, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!string.IsNullOrWhiteSpace(activeAliasSessionId)
+                        && !string.Equals(key, sessionId, StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(key, activeAliasSessionId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        RunningGames.TryRemove(key, out _);
+                        continue;
+                    }
+
+                    RunningGames[key] = updatedInfo;
+                    updatedExisting = true;
+                }
+            }
+
+            if (!updatedExisting || !RunningGames.ContainsKey(sessionId))
+            {
+                RunningGames[sessionId] = updatedInfo;
+            }
+
+            try
+            {
+                OnlineRunningGameSnapshot snapshot = DeserializeRunningGameSnapshot(snapshotJson);
+                PruneUnauthorizedRunningGameConnections(sessionId, snapshot);
+            }
+            catch (HubException)
+            {
+            }
+        }
+
+        private static string GetCurrentPublicJoinCode(string sessionId)
+        {
+            foreach (RunningGameInfo info in RunningGames.Values)
+            {
+                if (string.Equals(info.SessionId, sessionId, StringComparison.OrdinalIgnoreCase)
+                    && !string.IsNullOrWhiteSpace(info.PublicJoinCode))
+                {
+                    return info.PublicJoinCode;
+                }
+            }
+
+            return sessionId;
+        }
+
+        private static void PruneUnauthorizedRunningGameConnections(string sessionId, OnlineRunningGameSnapshot snapshot)
+        {
+            foreach ((string connectionId, ConnectionInfo connection) in Connections.ToArray())
+            {
+                if (!string.Equals(connection.SessionId, sessionId, StringComparison.OrdinalIgnoreCase)
+                    || IsConnectionAuthorizedForSnapshot(snapshot, connection))
+                {
+                    continue;
+                }
+
+                Connections.TryRemove(connectionId, out _);
             }
         }
 

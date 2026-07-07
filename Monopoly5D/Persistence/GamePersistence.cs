@@ -9,7 +9,7 @@ namespace Monopoly5D
 {
     internal static class GamePersistence
     {
-        private const int SnapshotVersion = 8;
+        private const int SnapshotVersion = 9;
 
         private static readonly JsonSerializerOptions SerializerOptions = new()
         {
@@ -64,7 +64,7 @@ namespace Monopoly5D
             {
                 throw new InvalidDataException("Failed to parse saved game.");
             }
-            if (snapshot.Version is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or SnapshotVersion))
+            if (snapshot.Version < 1 || snapshot.Version > SnapshotVersion)
             {
                 throw new InvalidDataException($"Unsupported save version: {snapshot.Version}.");
             }
@@ -90,7 +90,7 @@ namespace Monopoly5D
                 throw new InvalidDataException("Failed to parse saved game.");
             }
 
-            if (snapshot.Version is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or SnapshotVersion))
+            if (snapshot.Version < 1 || snapshot.Version > SnapshotVersion)
             {
                 throw new InvalidDataException($"Unsupported save version: {snapshot.Version}.");
             }
@@ -184,6 +184,7 @@ namespace Monopoly5D
                 HardBankruptcy = state.HardBankruptcy,
                 JailPresent = state.JailPresent,
                 ForceAuctions = state.ForceAuctions,
+                StrictPresence = state.StrictPresence,
                 WinCondition = state.WinCondition,
                 TravelCarryMoneyLimit = state.TravelCarryMoneyLimit,
                 TravelCarryCardLimit = state.TravelCarryCardLimit,
@@ -245,6 +246,7 @@ namespace Monopoly5D
             state.HardBankruptcy = snapshot.HardBankruptcy;
             state.JailPresent = snapshot.Version >= 6 ? snapshot.JailPresent : true;
             state.ForceAuctions = snapshot.Version >= 8 && snapshot.ForceAuctions;
+            state.StrictPresence = snapshot.Version >= 9 ? snapshot.StrictPresence : true;
             state.WinCondition = snapshot.WinCondition;
             state.TravelCarryMoneyLimit = snapshot.Version >= 4 ? snapshot.TravelCarryMoneyLimit : 1000;
             state.TravelCarryCardLimit = snapshot.Version >= 4 ? snapshot.TravelCarryCardLimit : 3;
@@ -433,6 +435,7 @@ namespace Monopoly5D
             if (state.HardBankruptcy != snapshot.HardBankruptcy
                 || state.JailPresent != (snapshot.Version >= 6 ? snapshot.JailPresent : true)
                 || state.ForceAuctions != (snapshot.Version >= 8 && snapshot.ForceAuctions)
+                || state.StrictPresence != (snapshot.Version >= 9 ? snapshot.StrictPresence : true)
                 || state.WinCondition != snapshot.WinCondition
                 || state.TravelCarryMoneyLimit != (snapshot.Version >= 4 ? snapshot.TravelCarryMoneyLimit : 1000)
                 || state.TravelCarryCardLimit != (snapshot.Version >= 4 ? snapshot.TravelCarryCardLimit : 3))
@@ -443,6 +446,7 @@ namespace Monopoly5D
             state.HardBankruptcy = snapshot.HardBankruptcy;
             state.JailPresent = snapshot.Version >= 6 ? snapshot.JailPresent : true;
             state.ForceAuctions = snapshot.Version >= 8 && snapshot.ForceAuctions;
+            state.StrictPresence = snapshot.Version >= 9 ? snapshot.StrictPresence : true;
             state.WinCondition = snapshot.WinCondition;
             state.TravelCarryMoneyLimit = snapshot.Version >= 4 ? snapshot.TravelCarryMoneyLimit : 1000;
             state.TravelCarryCardLimit = snapshot.Version >= 4 ? snapshot.TravelCarryCardLimit : 3;
@@ -1814,6 +1818,7 @@ namespace Monopoly5D
             public bool HardBankruptcy { get; set; }
             public bool JailPresent { get; set; } = true;
             public bool ForceAuctions { get; set; }
+            public bool StrictPresence { get; set; } = true;
             public byte WinCondition { get; set; }
             public int TravelCarryMoneyLimit { get; set; } = 1000;
             public int TravelCarryCardLimit { get; set; } = 3;

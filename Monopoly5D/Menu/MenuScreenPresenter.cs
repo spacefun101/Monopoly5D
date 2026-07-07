@@ -21,6 +21,7 @@ namespace Monopoly5D
         bool HardBankruptcy,
         bool JailPresent,
         bool ForceAuctions,
+        bool StrictPresence,
         byte WinCondition,
         int StartingCapital,
         int TravelCarryMoneyLimit,
@@ -147,6 +148,7 @@ namespace Monopoly5D
         private CheckBox? _hardBankruptcyCheckBox;
         private CheckBox? _jailPresentCheckBox;
         private CheckBox? _forceAuctionsCheckBox;
+        private CheckBox? _strictPresenceCheckBox;
         private ComboBox? _winConditionComboBox;
         private ComboBox? _startingCapitalComboBox;
         private ComboBox? _travelCarryMoneyComboBox;
@@ -628,6 +630,124 @@ namespace Monopoly5D
             ShowJoinResultMessage("Host Left", "The host left the online game.", [("Ok", ShowTitleScreen)]);
         }
 
+        public void ShowOnlineJoinRejectedScreen()
+        {
+            ShowJoinResultMessage(
+                "Cannot Join",
+                "This online game is full or does not contain a player slot you can use.",
+                [("Ok", ShowJoinOnlineGameScreen)]);
+        }
+
+        public void ShowClaimAbandonedPlayerScreen(
+            OnlineRunningGameSnapshot runningGame,
+            IReadOnlyList<int> claimableSlots,
+            Action<OnlineRunningGameSnapshot, int> claimSlot)
+        {
+            RefreshMenuThemeBrushes();
+            ClearVisuals();
+            _screenKind = MenuScreenKind.Message;
+
+            Grid root = CreateRoot();
+            Canvas canvas = CreateDesignCanvas();
+
+            TextBlock title = new()
+            {
+                Text = "Choose Player",
+                FontFamily = TextFontFamily,
+                FontSize = 72.0,
+                FontWeight = FontWeights.Bold,
+                Foreground = TextWhite,
+                Width = DesignWidth,
+                TextAlignment = TextAlignment.Center,
+                IsHitTestVisible = false
+            };
+            Canvas.SetTop(title, 170.0);
+            canvas.Children.Add(title);
+
+            TextBlock message = new()
+            {
+                Text = "Several abandoned player slots are available. Choose one to claim.",
+                FontFamily = TextFontFamily,
+                FontSize = 32.0,
+                Foreground = TextWhite,
+                Width = 980.0,
+                TextAlignment = TextAlignment.Center,
+                TextWrapping = TextWrapping.Wrap,
+                IsHitTestVisible = false
+            };
+            Canvas.SetLeft(message, (DesignWidth - message.Width) / 2.0);
+            Canvas.SetTop(message, 265.0);
+            canvas.Children.Add(message);
+
+            bool compactRows = claimableSlots.Count > 6;
+            double buttonWidth = 560.0;
+            double buttonHeight = compactRows ? 54.0 : 66.0;
+            double buttonFontSize = compactRows ? 24.0 : 30.0;
+            double gap = compactRows ? 9.0 : 14.0;
+            double totalHeight = claimableSlots.Count * buttonHeight + Math.Max(0, claimableSlots.Count - 1) * gap;
+            double top = Math.Max(335.0, (DesignHeight - totalHeight) / 2.0);
+            double left = (DesignWidth - buttonWidth) / 2.0;
+            for (int i = 0; i < claimableSlots.Count; ++i)
+            {
+                int slotIndex = claimableSlots[i];
+                if (slotIndex < 0 || slotIndex >= runningGame.Slots.Count)
+                {
+                    continue;
+                }
+
+                OnlineLobbySlotSnapshot slot = runningGame.Slots[slotIndex];
+                string name = string.IsNullOrWhiteSpace(slot.Name) ? $"Player{slotIndex + 1}" : slot.Name.Trim();
+                GameButton button = CreateRoundedButton(
+                    name,
+                    TransparentButton,
+                    buttonWidth,
+                    buttonHeight,
+                    buttonFontSize,
+                    JoinSmallButtonRadius,
+                    BorderWhite,
+                    TextWhite);
+                button.Clicked += _ => claimSlot(runningGame, slotIndex);
+                _buttons.Add(button);
+                _titleNavigationButtons.Add(button);
+                PlaceButton(canvas, button, left, top + i * (buttonHeight + gap));
+
+                Ellipse colorDot = new()
+                {
+                    Width = 38.0,
+                    Height = 38.0,
+                    Fill = GetRunningGamePlayerBrush(slot.ColorIndex),
+                    Stroke = BorderWhite,
+                    StrokeThickness = 2.0,
+                    IsHitTestVisible = false
+                };
+                Canvas.SetLeft(colorDot, left + 22.0);
+                Canvas.SetTop(colorDot, top + i * (buttonHeight + gap) + (buttonHeight - colorDot.Height) / 2.0);
+                canvas.Children.Add(colorDot);
+            }
+
+            GameButton cancelButton = CreateRoundedButton(
+                "Cancel",
+                TransparentButton,
+                JoinPromptButtonWidth,
+                JoinPromptButtonHeight,
+                JoinSmallButtonFontSize,
+                JoinSmallButtonRadius,
+                BorderWhite,
+                TextWhite);
+            cancelButton.Clicked += _ => ShowJoinOnlineGameScreen();
+            _buttons.Add(cancelButton);
+            _titleNavigationButtons.Add(cancelButton);
+            PlaceButton(canvas, cancelButton, (DesignWidth - JoinPromptButtonWidth) / 2.0, 910.0);
+
+            AddCanvasToRoot(root, canvas);
+            _mainWindow.ScreenUi.Children.Clear();
+            _mainWindow.ScreenUi.Visibility = Visibility.Visible;
+            _mainWindow.ScreenUi.IsHitTestVisible = true;
+            _mainWindow.ScreenUi.Children.Add(root);
+            _root = root;
+            SelectFirstMenuTarget();
+        }
+
         public void Clear()
         {
             ClearVisuals();
@@ -782,6 +902,13 @@ namespace Monopoly5D
             Canvas.SetLeft(_forceAuctionsCheckBox, RulesPanelLeft + RulesContentLeft);
             Canvas.SetTop(_forceAuctionsCheckBox, RulesPanelTop + RulesFirstControlTop + 3.0 * RulesControlSpacing);
             canvas.Children.Add(_forceAuctionsCheckBox);
+
+            _strictPresenceCheckBox = CreateSetupCheckBox("Strict Presence", isChecked: true);
+            _strictPresenceCheckBox.IsChecked = _onlineRoom?.StrictPresence ?? true;
+            _strictPresenceCheckBox.IsEnabled = CanEditGameRules;
+            Canvas.SetLeft(_strictPresenceCheckBox, RulesPanelLeft + RulesContentLeft);
+            Canvas.SetTop(_strictPresenceCheckBox, RulesPanelTop + RulesFirstControlTop + 4.0 * RulesControlSpacing);
+            canvas.Children.Add(_strictPresenceCheckBox);
 
             canvas.Children.Add(CreateText("Win Condition:", SetupSmallTextFontSize, FontWeights.Normal, TextWhite, RulesPanelLeft + RulesOptionLabelLeft, RulesPanelTop + RulesWinConditionLabelTop));
             _winConditionComboBox = CreateSetupComboBox(WinConditionOptions);
@@ -1571,6 +1698,7 @@ namespace Monopoly5D
                 _hardBankruptcyCheckBox?.IsChecked == true,
                 _jailPresentCheckBox?.IsChecked != false,
                 _forceAuctionsCheckBox?.IsChecked == true,
+                _strictPresenceCheckBox?.IsChecked != false,
                 (byte)Math.Max(0, _winConditionComboBox?.SelectedIndex ?? 0),
                 GetSelectedStartingCapital(),
                 GetSelectedTravelCarryMoneyLimit(),
@@ -1636,6 +1764,12 @@ namespace Monopoly5D
             {
                 _forceAuctionsCheckBox.Checked += checkChanged;
                 _forceAuctionsCheckBox.Unchecked += checkChanged;
+            }
+
+            if (_strictPresenceCheckBox != null)
+            {
+                _strictPresenceCheckBox.Checked += checkChanged;
+                _strictPresenceCheckBox.Unchecked += checkChanged;
             }
 
             if (_winConditionComboBox != null)
@@ -1828,6 +1962,7 @@ namespace Monopoly5D
             _onlineRoom.HardBankruptcy = _hardBankruptcyCheckBox?.IsChecked == true;
             _onlineRoom.JailPresent = _jailPresentCheckBox?.IsChecked != false;
             _onlineRoom.ForceAuctions = _forceAuctionsCheckBox?.IsChecked == true;
+            _onlineRoom.StrictPresence = _strictPresenceCheckBox?.IsChecked != false;
             _onlineRoom.WinCondition = (byte)Math.Max(0, _winConditionComboBox?.SelectedIndex ?? 0);
             _onlineRoom.StartingCapital = GetSelectedStartingCapital();
             _onlineRoom.TravelCarryMoneyLimit = GetSelectedTravelCarryMoneyLimit();
@@ -1864,6 +1999,7 @@ namespace Monopoly5D
                 HardBankruptcy = _onlineRoom.HardBankruptcy,
                 JailPresent = _onlineRoom.JailPresent,
                 ForceAuctions = _onlineRoom.ForceAuctions,
+                StrictPresence = _onlineRoom.StrictPresence,
                 WinCondition = _onlineRoom.WinCondition,
                 StartingCapital = _onlineRoom.StartingCapital,
                 TravelCarryMoneyLimit = _onlineRoom.TravelCarryMoneyLimit,
@@ -1943,6 +2079,7 @@ namespace Monopoly5D
                 HardBankruptcy = snapshot.HardBankruptcy,
                 JailPresent = snapshot.JailPresent,
                 ForceAuctions = snapshot.ForceAuctions,
+                StrictPresence = snapshot.StrictPresence,
                 WinCondition = snapshot.WinCondition,
                 StartingCapital = snapshot.StartingCapital,
                 TravelCarryMoneyLimit = snapshot.TravelCarryMoneyLimit,
@@ -1984,6 +2121,7 @@ namespace Monopoly5D
             _hardBankruptcyCheckBox = null;
             _jailPresentCheckBox = null;
             _forceAuctionsCheckBox = null;
+            _strictPresenceCheckBox = null;
             _winConditionComboBox = null;
             _startingCapitalComboBox = null;
             _travelCarryMoneyComboBox = null;
@@ -2069,6 +2207,7 @@ namespace Monopoly5D
             AddCheckBoxTarget(targets, "rules:bankruptcy", _hardBankruptcyCheckBox);
             AddCheckBoxTarget(targets, "rules:jail-present", _jailPresentCheckBox);
             AddCheckBoxTarget(targets, "rules:force-auctions", _forceAuctionsCheckBox);
+            AddCheckBoxTarget(targets, "rules:strict-presence", _strictPresenceCheckBox);
             AddComboBoxTarget(targets, "rules:win", _winConditionComboBox);
             AddComboBoxTarget(targets, "rules:capital", _startingCapitalComboBox);
             AddComboBoxTarget(targets, "rules:travel-money", _travelCarryMoneyComboBox);
@@ -2902,6 +3041,10 @@ namespace Monopoly5D
             else if (result == OnlineJoinResult.ConnectionFailed)
             {
                 ShowJoinOnlineGameScreen();
+            }
+            else if (result == OnlineJoinResult.NotAllowed)
+            {
+                ShowOnlineJoinRejectedScreen();
             }
         }
 

@@ -49,7 +49,7 @@ namespace Monopoly5D
                 Text("Starting a game opens the setup screen where 2-8 players can join. Each player much choose a color and name before starting. There are several gamerules that can be adjusted during setup by the host, which will affect the gameplay for the entire game."),
                 Text("\"Randomize Order\" will shuffle the order of players at the start of the game, and players will take turns in the order on the roster with it off."),
                 Text("\"Hard Bankruptcies\" controls how bankruptcies are handled. If it is on, going bankrupt on any timeline results in complete elimination from the game. If it is off, going bankrupt on one timeline only eliminates the player on that timeline."),
-                Text("\"Jail Present\" controls whether imprisoned tokens count as being present on a board, which has a number of implications for gameplay. \"Force Auctions\" will force players to either auction or buy an unowned property when landing on it, disallowing it to be left unowned."),
+                Text("\"Jail Present\" controls whether imprisoned tokens count as being present on a board, which has a number of implications for gameplay. \"Force Auctions\" will force players to either auction or buy an unowned property when landing on it, disallowing it to be left unowned. \"Strict Presence\" controls whether players must be present to trade, manage properties, participate in auctions or Armageddon, and play held cards on a board."),
                 Text("\"Travel Money\" and \"Travel Cards\" set how much a token may carry when traveling back in time or across dimensions.")
             ]));
 
@@ -144,7 +144,7 @@ namespace Monopoly5D
 
             spec.Add(new InformationSectionOverlayItem("Board Presence", [
                 Text("If a player has at least one token on a board, they are counted as present on that board. Otherwise they are absent. If the Jail Present game rule was disabled in the setup, then imprisoned tokens do not count toward board presence."),
-                Text($"In general, players can only affect boards they are present on, such as by attending auctions, developing property, playing cards, and trading. Some card effects and the {crimeName} space also depend on board presence. Players can still collect rent on boards they are absent on.")
+                Text($"In general, players can only affect boards they are present on, such as by attending auctions, developing property, playing cards, and trading. If Strict Presence is off, players may participate in auctions and Armageddon, manage properties, trade, and play held cards on absent boards, but effects that specifically reference presence and the {crimeName} space still use normal presence rules. Players can still collect rent on boards they are absent on.")
             ])
             {
                 IsExpandedByDefault = false,

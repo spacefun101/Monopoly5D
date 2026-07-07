@@ -9,6 +9,7 @@ namespace Monopoly5D
         Joined,
         NotFound,
         Full,
+        NotAllowed,
         ConnectionFailed
     }
 
@@ -42,6 +43,7 @@ namespace Monopoly5D
         public bool HardBankruptcy { get; set; }
         public bool JailPresent { get; set; } = true;
         public bool ForceAuctions { get; set; }
+        public bool StrictPresence { get; set; } = true;
         public byte WinCondition { get; set; }
         public int StartingCapital { get; set; } = 1500;
         public int TravelCarryMoneyLimit { get; set; } = 1000;
@@ -61,6 +63,7 @@ namespace Monopoly5D
         public bool HardBankruptcy { get; set; }
         public bool JailPresent { get; set; } = true;
         public bool ForceAuctions { get; set; }
+        public bool StrictPresence { get; set; } = true;
         public byte WinCondition { get; set; }
         public int StartingCapital { get; set; } = 1500;
         public int TravelCarryMoneyLimit { get; set; } = 1000;
@@ -73,6 +76,7 @@ namespace Monopoly5D
     {
         public bool IsAssigned { get; set; }
         public bool IsConnected { get; set; }
+        public bool IsDeleted { get; set; }
         public string ClientId { get; set; } = string.Empty;
         public string Name { get; set; } = string.Empty;
         public byte? ColorIndex { get; set; }
@@ -81,11 +85,30 @@ namespace Monopoly5D
     internal sealed class OnlineRunningGameSnapshot
     {
         public string SessionId { get; set; } = string.Empty;
+        public string PublicJoinCode { get; set; } = string.Empty;
         public string SaveName { get; set; } = string.Empty;
         public string HostClientId { get; set; } = string.Empty;
         public string ServerUrl { get; set; } = string.Empty;
         public DateTime UpdatedUtc { get; set; } = DateTime.UtcNow;
         public List<OnlineLobbySlotSnapshot> Slots { get; set; } = [];
+    }
+
+    internal sealed class OnlinePlayerManagementSnapshot
+    {
+        public string RoomCode { get; set; } = string.Empty;
+        public List<OnlinePlayerManagementEntry> Players { get; set; } = [];
+    }
+
+    internal sealed class OnlinePlayerManagementEntry
+    {
+        public byte PlayerId { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public byte ColorIndex { get; set; }
+        public bool IsConnected { get; set; }
+        public bool IsHost { get; set; }
+        public bool IsLocalHost { get; set; }
+        public bool IsAbandoned { get; set; }
+        public bool IsDeleted { get; set; }
     }
 
     internal static class OnlineLobbyService
