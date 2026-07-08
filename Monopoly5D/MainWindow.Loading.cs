@@ -46,16 +46,27 @@ namespace Monopoly5D
         }
 
         private void ShowLoadingScreen(string message)
+            => ShowLoadingScreen(message, showProgressBar: true);
+
+        private void ShowLoadingScreen(string message, bool showProgressBar)
         {
             HideLoadingScreen();
 
-            if (!TryShowThreadedLoadingScreen())
+            string displayMessage = NormalizeLoadingMessage(message);
+            if (!TryShowThreadedLoadingScreen(displayMessage, showProgressBar))
             {
-                ShowFallbackLoadingScreen();
+                ShowFallbackLoadingScreen(displayMessage, showProgressBar);
             }
         }
 
-        private bool TryShowThreadedLoadingScreen()
+        private static string NormalizeLoadingMessage(string message)
+        {
+            string normalized = string.IsNullOrWhiteSpace(message) ? "Loading" : message.Trim();
+            normalized = normalized.TrimEnd('.');
+            return string.IsNullOrWhiteSpace(normalized) ? "Loading" : normalized;
+        }
+
+        private bool TryShowThreadedLoadingScreen(string message, bool showProgressBar)
         {
             try
             {
@@ -77,7 +88,7 @@ namespace Monopoly5D
                             _loadingWindowDispatcher = dispatcher;
                         }
 
-                        window = CreateLoadingWindow(screenOrigin, width, height, themeKind, pixelsPerDip);
+                        window = CreateLoadingWindow(screenOrigin, width, height, themeKind, pixelsPerDip, message, showProgressBar);
                         lock (_loadingWindowLock)
                         {
                             _loadingWindow = window;
@@ -128,9 +139,16 @@ namespace Monopoly5D
             }
         }
 
-        private static Window CreateLoadingWindow(Point screenOrigin, double width, double height, GameVisualThemeKind themeKind, double pixelsPerDip)
+        private static Window CreateLoadingWindow(
+            Point screenOrigin,
+            double width,
+            double height,
+            GameVisualThemeKind themeKind,
+            double pixelsPerDip,
+            string message,
+            bool showProgressBar)
         {
-            FrameworkElement content = CreateLoadingContent(themeKind, pixelsPerDip);
+            FrameworkElement content = CreateLoadingContent(themeKind, pixelsPerDip, message, showProgressBar);
             Window window = new()
             {
                 WindowStyle = WindowStyle.None,
@@ -148,7 +166,11 @@ namespace Monopoly5D
             return window;
         }
 
-        private static FrameworkElement CreateLoadingContent(GameVisualThemeKind themeKind, double pixelsPerDip)
+        private static FrameworkElement CreateLoadingContent(
+            GameVisualThemeKind themeKind,
+            double pixelsPerDip,
+            string message,
+            bool showProgressBar)
         {
             Grid root = new()
             {
@@ -188,7 +210,7 @@ namespace Monopoly5D
 
             TextBlock label = new()
             {
-                Text = "Loading",
+                Text = message,
                 FontFamily = new FontFamily("Segoe UI"),
                 FontSize = 30.0,
                 FontWeight = FontWeights.Bold,
@@ -198,14 +220,17 @@ namespace Monopoly5D
                 Margin = new Thickness(0.0, 20.0, 0.0, 0.0)
             };
 
-            FrameworkElement progressBar = CreateLoadingProgressBar();
+            FrameworkElement? progressBar = showProgressBar ? CreateLoadingProgressBar() : null;
 
             stack.Children.Add(iconHost);
             stack.Children.Add(label);
-            stack.Children.Add(progressBar);
+            if (progressBar != null)
+            {
+                stack.Children.Add(progressBar);
+            }
             root.Children.Add(stack);
 
-            root.Tag = StartLoadingAnimations(iconHost, label, progressBar);
+            root.Tag = StartLoadingAnimations(iconHost, label, progressBar, message);
             Keyboard.Focus(root);
             return root;
         }
@@ -251,7 +276,11 @@ namespace Monopoly5D
             return track;
         }
 
-        private static LoadingWindowState StartLoadingAnimations(Border iconHost, TextBlock label, FrameworkElement progressBar)
+        private static LoadingWindowState StartLoadingAnimations(
+            Border iconHost,
+            TextBlock label,
+            FrameworkElement? progressBar,
+            string message)
         {
             DoubleAnimation spin = new(0.0, 360.0, TimeSpan.FromSeconds(3.2))
             {
@@ -270,7 +299,7 @@ namespace Monopoly5D
             dotsTimer.Tick += (_, _) =>
             {
                 dotCount = (dotCount + 1) % 4;
-                label.Text = "Loading" + new string('.', dotCount);
+                label.Text = message + new string('.', dotCount);
             };
             dotsTimer.Start();
 
@@ -288,29 +317,14 @@ namespace Monopoly5D
             return new LoadingWindowState(dotsTimer, progressScale);
         }
 
-        private void ShowFallbackLoadingScreen()
+        private void ShowFallbackLoadingScreen(string message, bool showProgressBar)
         {
-            Grid root = new()
-            {
-                Background = Brushes.Black,
-                IsHitTestVisible = true,
-                Focusable = true
-            };
+            Grid root = (Grid)CreateLoadingContent(
+                AppSettingsStore.Current.VisualTheme,
+                VisualTreeHelper.GetDpi(this).PixelsPerDip,
+                message,
+                showProgressBar);
             Panel.SetZIndex(root, 50000);
-
-            TextBlock label = new()
-            {
-                Text = "Loading",
-                FontFamily = new FontFamily("Segoe UI"),
-                FontSize = 30.0,
-                FontWeight = FontWeights.Bold,
-                Foreground = Brushes.White,
-                TextAlignment = TextAlignment.Center,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-
-            root.Children.Add(label);
             Overlay.Children.Add(root);
             _loadingOverlayRoot = root;
             Keyboard.Focus(root);
@@ -362,6 +376,11 @@ namespace Monopoly5D
 
             if (_loadingOverlayRoot != null)
             {
+                if (_loadingOverlayRoot.Tag is LoadingWindowState state)
+                {
+                    state.Dispose();
+                }
+
                 Overlay.Children.Remove(_loadingOverlayRoot);
                 _loadingOverlayRoot = null;
             }

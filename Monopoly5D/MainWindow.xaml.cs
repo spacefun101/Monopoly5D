@@ -68,6 +68,7 @@ namespace Monopoly5D
         private const string DefaultMultiplayerServerUrl = "http://127.0.0.1:5055";
         private const string MultiplayerServerUrlsEnvironmentVariable = "MONOPOLY5D_MULTIPLAYER_SERVER_URLS";
         private static readonly TimeSpan OnlineRunningGameProbeTimeout = TimeSpan.FromMilliseconds(750);
+        private static readonly TimeSpan OnlineQuickDiscoveryTimeout = TimeSpan.FromMilliseconds(350);
         private bool _desktopShutdownWatchdogStarted;
         private bool _isQuittingToMainMenu;
 
@@ -361,64 +362,171 @@ namespace Monopoly5D
                 return OnlineJoinResult.NotFound;
             }
 
-            string clientId = _menuPresenter?.OnlineClientId ?? _onlineRuntimeClientId;
-            _onlineLobbyLocalClientId = clientId;
-            if (_onlineLobbyClient != null)
-            {
-                await _onlineLobbyClient.DisposeAsync();
-                _onlineLobbyClient = null;
-            }
+            bool joiningScreenVisible = true;
+            ShowLoadingScreen("Joining", showProgressBar: false);
 
-            Exception? unexpectedFailure = null;
-            foreach (string serverUrl in await GetOnlineServerCandidatesAsync(quickDiscovery: true))
+            try
             {
-                try
+                string clientId = _menuPresenter?.OnlineClientId ?? _onlineRuntimeClientId;
+                _onlineLobbyLocalClientId = clientId;
+                if (_onlineLobbyClient != null)
                 {
-                    using CancellationTokenSource joinCts = new(OnlineRunningGameProbeTimeout);
-                    (SignalROnlineLobbyClient client, OnlineLobbySnapshot snapshot) =
-                        await SignalROnlineLobbyClient.JoinAsync(serverUrl, normalizedRoomCode, clientId, joinCts.Token);
-                    _onlineLobbyClient = client;
+                    await _onlineLobbyClient.DisposeAsync();
+                    _onlineLobbyClient = null;
+                }
+
+                IReadOnlyList<string> candidates = await GetOnlineServerCandidatesAsync(quickDiscovery: true);
+                Task<OnlineSetupJoinProbeResult> setupJoinTask =
+                    TryJoinOnlineSetupRoomAsync(candidates, normalizedRoomCode, clientId);
+                Task<OnlineRunningGameProbeResult> runningGameTask =
+                    FindOnlineRunningGameByCodeAsync(normalizedRoomCode, candidates);
+                await Task.WhenAll(setupJoinTask, runningGameTask);
+
+                OnlineSetupJoinProbeResult setupJoinResult = await setupJoinTask;
+                if (setupJoinResult.Client != null && setupJoinResult.Snapshot != null)
+                {
+                    _onlineLobbyClient = setupJoinResult.Client;
                     _onlineLobbyIsHost = false;
-                    _onlineLobbyServerUrl = client.ServerUrl;
-                    _lastOnlineLobbySnapshot = snapshot;
-                    AttachOnlineLobbyClientHandlers(client);
-                    _menuPresenter?.ShowOnlineGuestSetupScreen(snapshot);
+                    _onlineLobbyServerUrl = setupJoinResult.Client.ServerUrl;
+                    _lastOnlineLobbySnapshot = setupJoinResult.Snapshot;
+                    AttachOnlineLobbyClientHandlers(setupJoinResult.Client);
+                    _menuPresenter?.ShowOnlineGuestSetupScreen(setupJoinResult.Snapshot);
                     return OnlineJoinResult.Joined;
                 }
-                catch (Exception ex)
+
+                if (setupJoinResult.Result == OnlineJoinResult.Full)
                 {
-                    if (IsRoomFullException(ex))
-                    {
-                        return OnlineJoinResult.Full;
-                    }
+                    return OnlineJoinResult.Full;
+                }
 
-                    if (IsRoomNotFoundException(ex) || IsSetupHostUnavailableException(ex))
-                    {
-                        continue;
-                    }
+                OnlineRunningGameProbeResult runningGameResult = await runningGameTask;
+                if (runningGameResult.Game != null)
+                {
+                    HideLoadingScreen();
+                    joiningScreenVisible = false;
+                    return TryStartOnlineGuestGameFromRunningGame(runningGameResult.Game, showWarnings: false);
+                }
 
-                    unexpectedFailure ??= ex;
+                Exception? unexpectedFailure = setupJoinResult.Failure ?? runningGameResult.Failure;
+                if (unexpectedFailure != null)
+                {
+                    HideLoadingScreen();
+                    joiningScreenVisible = false;
+                    MessageBox.Show(
+                        this,
+                        CreateJoinFailureMessage(normalizedRoomCode, unexpectedFailure),
+                        "Multiplayer Join Failed",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                    return OnlineJoinResult.ConnectionFailed;
+                }
+
+                return OnlineJoinResult.NotFound;
+            }
+            finally
+            {
+                if (joiningScreenVisible)
+                {
+                    HideLoadingScreen();
+                }
+            }
+        }
+
+        private async Task<OnlineSetupJoinProbeResult> TryJoinOnlineSetupRoomAsync(
+            IReadOnlyList<string> candidates,
+            string roomCode,
+            string clientId)
+        {
+            if (candidates.Count == 0)
+            {
+                return OnlineSetupJoinProbeResult.NotFound();
+            }
+
+            OnlineSetupJoinProbeResult[] results = await Task.WhenAll(
+                candidates.Select(serverUrl => ProbeOnlineSetupRoomAsync(serverUrl, roomCode, clientId)));
+
+            OnlineSetupJoinProbeResult? joined = results.FirstOrDefault(static result =>
+                result.Result == OnlineJoinResult.Joined
+                && result.Client != null
+                && result.Snapshot != null);
+
+            foreach (OnlineSetupJoinProbeResult result in results)
+            {
+                if (result.Client != null && !ReferenceEquals(result.Client, joined?.Client))
+                {
+                    await result.Client.DisposeAsync();
                 }
             }
 
-            OnlineJoinResult runningGameResult = await TryStartOnlineRunningGameFromCodeAsync(normalizedRoomCode);
-            if (runningGameResult != OnlineJoinResult.NotFound)
+            return joined
+                ?? results.FirstOrDefault(static result => result.Result == OnlineJoinResult.Full)
+                ?? results.FirstOrDefault(static result => result.Failure != null)
+                ?? OnlineSetupJoinProbeResult.NotFound();
+        }
+
+        private static async Task<OnlineSetupJoinProbeResult> ProbeOnlineSetupRoomAsync(
+            string serverUrl,
+            string roomCode,
+            string clientId)
+        {
+            try
             {
-                return runningGameResult;
+                using CancellationTokenSource joinCts = new(OnlineRunningGameProbeTimeout);
+                (SignalROnlineLobbyClient client, OnlineLobbySnapshot snapshot) =
+                    await SignalROnlineLobbyClient.JoinAsync(serverUrl, roomCode, clientId, joinCts.Token);
+                return OnlineSetupJoinProbeResult.Joined(client, snapshot);
+            }
+            catch (Exception ex)
+            {
+                if (IsRoomFullException(ex))
+                {
+                    return OnlineSetupJoinProbeResult.Full();
+                }
+
+                if (IsRoomNotFoundException(ex)
+                    || IsSetupHostUnavailableException(ex)
+                    || IsOnlineProbeTimeoutException(ex))
+                {
+                    return OnlineSetupJoinProbeResult.NotFound();
+                }
+
+                return OnlineSetupJoinProbeResult.Failed(ex);
+            }
+        }
+
+        private sealed class OnlineSetupJoinProbeResult
+        {
+            private OnlineSetupJoinProbeResult(
+                OnlineJoinResult result,
+                SignalROnlineLobbyClient? client = null,
+                OnlineLobbySnapshot? snapshot = null,
+                Exception? failure = null)
+            {
+                Result = result;
+                Client = client;
+                Snapshot = snapshot;
+                Failure = failure;
             }
 
-            if (unexpectedFailure != null)
-            {
-                MessageBox.Show(
-                    this,
-                    CreateJoinFailureMessage(normalizedRoomCode, unexpectedFailure),
-                    "Multiplayer Join Failed",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-                return OnlineJoinResult.ConnectionFailed;
-            }
+            public OnlineJoinResult Result { get; }
 
-            return OnlineJoinResult.NotFound;
+            public SignalROnlineLobbyClient? Client { get; }
+
+            public OnlineLobbySnapshot? Snapshot { get; }
+
+            public Exception? Failure { get; }
+
+            public static OnlineSetupJoinProbeResult Joined(SignalROnlineLobbyClient client, OnlineLobbySnapshot snapshot)
+                => new(OnlineJoinResult.Joined, client, snapshot);
+
+            public static OnlineSetupJoinProbeResult Full()
+                => new(OnlineJoinResult.Full);
+
+            public static OnlineSetupJoinProbeResult NotFound()
+                => new(OnlineJoinResult.NotFound);
+
+            public static OnlineSetupJoinProbeResult Failed(Exception failure)
+                => new(OnlineJoinResult.ConnectionFailed, failure: failure);
         }
 
         private static bool IsRoomNotFoundException(Exception exception)
@@ -443,6 +551,19 @@ namespace Monopoly5D
         private static bool IsRunningGameNotFoundException(Exception exception)
         {
             return FlattenExceptionMessages(exception).Contains("No running online game", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsOnlineProbeTimeoutException(Exception exception)
+        {
+            for (Exception? current = exception; current != null; current = current.InnerException)
+            {
+                if (current is OperationCanceledException or TimeoutException)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static string FlattenExceptionMessages(Exception exception)
@@ -680,7 +801,7 @@ namespace Monopoly5D
                 return;
             }
 
-            ShowLoadingScreen("Joining game...");
+            ShowLoadingScreen("Joining", showProgressBar: false);
             List<OnlineLobbySlotSnapshot> assignedSlots = [.. snapshot.Slots.Where(static slot => slot.IsAssigned)];
             byte[] guestColors = [.. assignedSlots.Select((slot, index) => slot.ColorIndex ?? (byte)(index % 8))];
             string[] guestNames = [.. assignedSlots.Select((slot, index) =>
@@ -795,8 +916,9 @@ namespace Monopoly5D
         {
             List<string> candidates = [.. SignalRMultiplayerServer.GetCandidateUrls(DefaultMultiplayerServerUrl)];
             AddDistinctServerUrls(candidates, GetConfiguredOnlineServerUrls());
+            TimeSpan discoveryTimeout = quickDiscovery ? OnlineQuickDiscoveryTimeout : OnlineRunningGameProbeTimeout;
             foreach (string discoveredUrl in await LanMultiplayerDiscovery.DiscoverServersAsync(
-                OnlineRunningGameProbeTimeout,
+                discoveryTimeout,
                 returnAfterFirstResponse: quickDiscovery))
             {
                 AddDistinctServerUrl(candidates, discoveredUrl);
@@ -909,44 +1031,99 @@ namespace Monopoly5D
 
         private async Task<OnlineJoinResult> TryStartOnlineRunningGameFromCodeAsync(string roomCode)
         {
-            Exception? unexpectedFailure = null;
-            foreach (string serverUrl in await GetOnlineServerCandidatesAsync(quickDiscovery: true))
+            OnlineRunningGameProbeResult result = await FindOnlineRunningGameByCodeAsync(roomCode);
+            if (result.Game != null)
             {
-                try
-                {
-                    using CancellationTokenSource queryCts = new(OnlineRunningGameProbeTimeout);
-                    OnlineRunningGameSnapshot game =
-                        await SignalROnlineLobbyClient.GetRunningGameAsync(serverUrl, roomCode, queryCts.Token);
-                    if (string.IsNullOrWhiteSpace(game.ServerUrl))
-                    {
-                        game.ServerUrl = serverUrl;
-                    }
-
-                    return TryStartOnlineGuestGameFromRunningGame(game, showWarnings: false);
-                }
-                catch (Exception ex)
-                {
-                    if (IsRunningGameNotFoundException(ex) || IsSetupHostUnavailableException(ex))
-                    {
-                        continue;
-                    }
-
-                    unexpectedFailure ??= ex;
-                }
+                return TryStartOnlineGuestGameFromRunningGame(result.Game, showWarnings: false);
             }
 
-            if (unexpectedFailure != null)
+            if (result.Failure != null)
             {
                 MessageBox.Show(
                     this,
-                    CreateJoinFailureMessage(roomCode, unexpectedFailure),
+                    CreateJoinFailureMessage(roomCode, result.Failure),
                     "Multiplayer Join Failed",
                     MessageBoxButton.OK,
                     MessageBoxImage.Warning);
                 return OnlineJoinResult.ConnectionFailed;
             }
 
-            return OnlineJoinResult.NotFound;
+            return result.Result;
+        }
+
+        private async Task<OnlineRunningGameProbeResult> FindOnlineRunningGameByCodeAsync(
+            string roomCode,
+            IReadOnlyList<string>? candidates = null)
+        {
+            candidates ??= await GetOnlineServerCandidatesAsync(quickDiscovery: true);
+            if (candidates.Count == 0)
+            {
+                return OnlineRunningGameProbeResult.NotFound();
+            }
+
+            OnlineRunningGameProbeResult[] results = await Task.WhenAll(
+                candidates.Select(serverUrl => ProbeOnlineRunningGameByCodeAsync(serverUrl, roomCode)));
+
+            return results.FirstOrDefault(static result => result.Game != null)
+                ?? results.FirstOrDefault(static result => result.Failure != null)
+                ?? OnlineRunningGameProbeResult.NotFound();
+        }
+
+        private static async Task<OnlineRunningGameProbeResult> ProbeOnlineRunningGameByCodeAsync(
+            string serverUrl,
+            string roomCode)
+        {
+            try
+            {
+                using CancellationTokenSource queryCts = new(OnlineRunningGameProbeTimeout);
+                OnlineRunningGameSnapshot game =
+                    await SignalROnlineLobbyClient.GetRunningGameAsync(serverUrl, roomCode, queryCts.Token);
+                if (string.IsNullOrWhiteSpace(game.ServerUrl))
+                {
+                    game.ServerUrl = serverUrl;
+                }
+
+                return OnlineRunningGameProbeResult.Found(game);
+            }
+            catch (Exception ex)
+            {
+                if (IsRunningGameNotFoundException(ex)
+                    || IsSetupHostUnavailableException(ex)
+                    || IsOnlineProbeTimeoutException(ex))
+                {
+                    return OnlineRunningGameProbeResult.NotFound();
+                }
+
+                return OnlineRunningGameProbeResult.Failed(ex);
+            }
+        }
+
+        private sealed class OnlineRunningGameProbeResult
+        {
+            private OnlineRunningGameProbeResult(
+                OnlineJoinResult result,
+                OnlineRunningGameSnapshot? game = null,
+                Exception? failure = null)
+            {
+                Result = result;
+                Game = game;
+                Failure = failure;
+            }
+
+            public OnlineJoinResult Result { get; }
+
+            public OnlineRunningGameSnapshot? Game { get; }
+
+            public Exception? Failure { get; }
+
+            public static OnlineRunningGameProbeResult Found(OnlineRunningGameSnapshot game)
+                => new(OnlineJoinResult.Joined, game);
+
+            public static OnlineRunningGameProbeResult NotFound()
+                => new(OnlineJoinResult.NotFound);
+
+            public static OnlineRunningGameProbeResult Failed(Exception failure)
+                => new(OnlineJoinResult.ConnectionFailed, failure: failure);
         }
 
         private void StartOnlineGuestGameFromRunningGame(OnlineRunningGameSnapshot runningGame)

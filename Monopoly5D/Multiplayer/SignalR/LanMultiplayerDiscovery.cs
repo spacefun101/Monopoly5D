@@ -13,7 +13,7 @@ namespace Monopoly5D
         private const int DiscoveryPort = 5056;
         private const string QueryMessage = "Monopoly5D:DISCOVER:1";
         private const string ServerPrefix = "Monopoly5D:SERVER:1:";
-        private static readonly TimeSpan BroadcastInterval = TimeSpan.FromSeconds(1);
+        private static readonly TimeSpan BroadcastInterval = TimeSpan.FromMilliseconds(350);
         private static readonly TimeSpan ReceiveSlice = TimeSpan.FromMilliseconds(250);
         private static readonly object Sync = new();
         private static CancellationTokenSource? BroadcasterCts;
