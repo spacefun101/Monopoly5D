@@ -173,6 +173,13 @@ namespace Monopoly5D
         bool AllowMouse = false,
         bool AllowModifierChord = false);
 
+    internal enum OnlineServerMode
+    {
+        PublicServer,
+        LanLocal,
+        CustomServer
+    }
+
     internal sealed class AppSettings
     {
         public bool KeyboardSelectionNavigationEnabled { get; set; } = true;
@@ -200,6 +207,10 @@ namespace Monopoly5D
         public double AutorollTokenAdvanceSpeedPixelsPerSecond { get; set; } = 800.0;
         public double DiceRollAnimationSpeedMultiplier { get; set; } = 1.0;
         public string OnlineClientId { get; set; } = string.Empty;
+        public OnlineServerMode OnlineServerMode { get; set; } = OnlineServerMode.PublicServer;
+        public string OnlineCustomServerUrl { get; set; } = string.Empty;
+        public string OnlineHostPublicServerUrl { get; set; } = string.Empty;
+        public string OnlineJoinServerUrl { get; set; } = string.Empty;
         public Dictionary<string, string> KeyBindings { get; set; } = [];
 
         internal GameInputBinding GetBinding(GameKeyBindingAction action)
@@ -256,6 +267,22 @@ namespace Monopoly5D
             {
                 OnlineClientId = Guid.NewGuid().ToString("N");
             }
+
+            if (!Enum.IsDefined(typeof(OnlineServerMode), OnlineServerMode))
+            {
+                OnlineServerMode = OnlineServerMode.PublicServer;
+            }
+
+            if (string.IsNullOrWhiteSpace(OnlineCustomServerUrl))
+            {
+                OnlineCustomServerUrl = !string.IsNullOrWhiteSpace(OnlineJoinServerUrl)
+                    ? OnlineJoinServerUrl
+                    : OnlineHostPublicServerUrl;
+            }
+
+            OnlineCustomServerUrl = MultiplayerServerUrl.NormalizeOrEmpty(OnlineCustomServerUrl);
+            OnlineHostPublicServerUrl = MultiplayerServerUrl.NormalizeOrEmpty(OnlineHostPublicServerUrl);
+            OnlineJoinServerUrl = MultiplayerServerUrl.NormalizeOrEmpty(OnlineJoinServerUrl);
 
             foreach (KeyBindingDefinition definition in KeyBindingCatalog.Definitions)
             {

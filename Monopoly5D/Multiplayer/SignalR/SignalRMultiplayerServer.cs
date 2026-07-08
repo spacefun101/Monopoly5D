@@ -30,7 +30,7 @@ namespace Monopoly5D
 
         private SignalRMultiplayerServer(string url)
         {
-            _url = string.IsNullOrWhiteSpace(url) ? "http://127.0.0.1:5055" : url.Trim();
+            _url = MultiplayerServerUrl.NormalizeOrDefault(url);
             _bindUrl = CreateBindUrl(_url);
             _advertisedUrl = CreateAdvertisedUrl(_url);
         }
@@ -40,7 +40,7 @@ namespace Monopoly5D
 
         public static async Task<SignalRMultiplayerServer> StartAsync(string url, CancellationToken cancellationToken = default)
         {
-            string normalizedUrl = string.IsNullOrWhiteSpace(url) ? "http://127.0.0.1:5055" : url.Trim();
+            string normalizedUrl = MultiplayerServerUrl.NormalizeOrDefault(url);
             await SharedServerLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
@@ -81,7 +81,7 @@ namespace Monopoly5D
 
         public static IReadOnlyList<string> GetCandidateUrls(string url)
         {
-            string normalizedUrl = string.IsNullOrWhiteSpace(url) ? "http://127.0.0.1:5055" : url.Trim();
+            string normalizedUrl = MultiplayerServerUrl.NormalizeOrDefault(url);
             List<string> urls = [normalizedUrl];
             if (!Uri.TryCreate(normalizedUrl, UriKind.Absolute, out Uri? uri) || uri.Port <= 0)
             {

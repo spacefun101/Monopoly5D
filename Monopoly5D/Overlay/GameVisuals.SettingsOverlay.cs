@@ -239,6 +239,31 @@ namespace Monopoly5D
             return ShowSettingsInformationOverlay(spec, CancelPendingRebind, ResetControlsAndReopen);
         }
 
+        private InformationOverlaySurface ShowNetworkOptionsOverlay()
+        {
+            InformationOverlaySpec spec = new("Network Options")
+            {
+                PanelWidthRatio = 0.70,
+                UseLinearButtonNavigation = true
+            };
+
+            spec.Add(new InformationVisualOverlayItem(() => CreateResetSettingsButton("Reset Network Options", ResetNetworkOptionsAndReopen))
+            {
+                Margin = new Thickness(0.0, 0.0, 0.0, 18.0)
+            });
+
+            spec.Add(new InformationTextOverlayItem("Public Server is the normal online mode and uses the official endpoint automatically. LAN / Local is for same-network testing. Custom Server is for a future VPS/Azure endpoint or temporary tunnel override.")
+            {
+                FontSize = 18.0,
+                LineHeight = 24.0,
+                TextAlignment = TextAlignment.Center,
+                Margin = new Thickness(0.0, 0.0, 0.0, 18.0)
+            });
+
+            spec.Add(new InformationVisualOverlayItem(CreateNetworkOptionsPanel));
+            return ShowSettingsInformationOverlay(spec, resetAction: ResetNetworkOptionsAndReopen);
+        }
+
         private InformationOverlaySurface ShowManagePlayersOverlay()
         {
             InformationOverlaySpec spec = new("Manage Players")
@@ -345,6 +370,17 @@ namespace Monopoly5D
             _appSettings.EnsureDefaults();
             AppSettingsStore.Save(_appSettings);
             ReopenSettingsOverlay(ShowControlsOverlay);
+        }
+
+        private void ResetNetworkOptionsAndReopen()
+        {
+            AppSettings defaults = new();
+            _appSettings.OnlineServerMode = defaults.OnlineServerMode;
+            _appSettings.OnlineCustomServerUrl = defaults.OnlineCustomServerUrl;
+            _appSettings.OnlineHostPublicServerUrl = defaults.OnlineHostPublicServerUrl;
+            _appSettings.OnlineJoinServerUrl = defaults.OnlineJoinServerUrl;
+            AppSettingsStore.Save(_appSettings);
+            ReopenSettingsOverlay(ShowNetworkOptionsOverlay);
         }
 
         private void ReopenSettingsOverlay(Func<InformationOverlaySurface> showOverlay)
@@ -605,6 +641,14 @@ namespace Monopoly5D
             return panel;
         }
 
+        private FrameworkElement CreateNetworkOptionsPanel()
+        {
+            StackPanel panel = CreateOptionStackPanel();
+            panel.Children.Add(CreateNetworkModeOptionRow());
+            panel.Children.Add(CreateNetworkServerUrlOptionRow());
+            return panel;
+        }
+
         private FrameworkElement CreateManagePlayersPanel()
         {
             OnlinePlayerManagementSnapshot snapshot = OnlinePlayerManagementSnapshotRequested?.Invoke()
@@ -796,14 +840,65 @@ namespace Monopoly5D
             return row;
         }
 
-        private ComboBox CreateThemeComboBox()
+        private FrameworkElement CreateNetworkModeOptionRow()
         {
-            ComboBox comboBox = new()
+            Grid row = CreateSettingsOptionRowGrid();
+            FrameworkElement labelVisual = CreateSettingsOptionLabelBlock(
+                "Online server mode",
+                $"Default: Public Server ({MultiplayerServerUrl.DefaultPublicServerUrl}). Switch to LAN / Local for same-network testing.");
+            Grid.SetColumn(labelVisual, 0);
+            row.Children.Add(labelVisual);
+
+            ComboBox comboBox = CreateSettingsComboBox(260.0);
+            AddNetworkModeComboBoxItem(comboBox, OnlineServerMode.PublicServer, "Public Server");
+            AddNetworkModeComboBoxItem(comboBox, OnlineServerMode.LanLocal, "LAN / Local");
+            AddNetworkModeComboBoxItem(comboBox, OnlineServerMode.CustomServer, "Custom Server");
+            comboBox.SelectedIndex = _appSettings.OnlineServerMode switch
             {
-                Width = 230.0,
+                OnlineServerMode.PublicServer => 0,
+                OnlineServerMode.LanLocal => 1,
+                OnlineServerMode.CustomServer => 2,
+                _ => 0
+            };
+            comboBox.SelectionChanged += (_, _) =>
+            {
+                if (comboBox.SelectedItem is ComboBoxItem item && item.Tag is OnlineServerMode mode)
+                {
+                    _appSettings.OnlineServerMode = mode;
+                    AppSettingsStore.Save(_appSettings);
+                }
+            };
+
+            comboBox.HorizontalAlignment = HorizontalAlignment.Right;
+            Grid.SetColumn(comboBox, 1);
+            row.Children.Add(comboBox);
+            return row;
+        }
+
+        private FrameworkElement CreateNetworkServerUrlOptionRow()
+        {
+            Grid row = new()
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Margin = new Thickness(0.0, 0.0, 0.0, 12.0)
+            };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(420.0, GridUnitType.Pixel) });
+
+            FrameworkElement labelVisual = CreateSettingsOptionLabelBlock(
+                "Custom server URL",
+                "Only used when Online server mode is Custom Server. The app will append /multiplayer automatically.");
+            Grid.SetColumn(labelVisual, 0);
+            row.Children.Add(labelVisual);
+
+            TextBox textBox = new()
+            {
+                Text = _appSettings.OnlineCustomServerUrl,
+                Width = 400.0,
                 Height = SettingsOptionButtonHeight,
+                MaxLength = 256,
                 FontFamily = new FontFamily("Segoe UI"),
-                FontSize = 20.0,
+                FontSize = 18.0,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = BorderBlack,
                 Background = CardWhite[1],
@@ -812,7 +907,26 @@ namespace Monopoly5D
                 Padding = new Thickness(12.0, 0.0, 8.0, 0.0),
                 VerticalContentAlignment = VerticalAlignment.Center,
                 HorizontalContentAlignment = HorizontalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Right
             };
+            textBox.LostKeyboardFocus += (_, _) => SaveCustomServerUrl(textBox.Text);
+            textBox.KeyDown += (_, e) =>
+            {
+                if (e.Key is Key.Enter or Key.Return or Key.Tab or Key.Escape)
+                {
+                    SaveCustomServerUrl(textBox.Text);
+                    Keyboard.ClearFocus();
+                    e.Handled = true;
+                }
+            };
+            Grid.SetColumn(textBox, 1);
+            row.Children.Add(textBox);
+            return row;
+        }
+
+        private ComboBox CreateThemeComboBox()
+        {
+            ComboBox comboBox = CreateSettingsComboBox(230.0);
 
             AddThemeComboBoxItem(comboBox, GameVisualThemeKind.Classic);
             AddThemeComboBoxItem(comboBox, GameVisualThemeKind.RedGreenColorblind);
@@ -829,12 +943,46 @@ namespace Monopoly5D
             return comboBox;
         }
 
+        private ComboBox CreateSettingsComboBox(double width)
+        {
+            return new ComboBox
+            {
+                Width = width,
+                Height = SettingsOptionButtonHeight,
+                FontFamily = new FontFamily("Segoe UI"),
+                FontSize = 20.0,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = BorderBlack,
+                Background = CardWhite[1],
+                BorderBrush = LogoWhite[1],
+                BorderThickness = new Thickness(SettingsMenuBorderThickness),
+                Padding = new Thickness(12.0, 0.0, 8.0, 0.0),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+            };
+        }
+
+        private void SaveCustomServerUrl(string value)
+        {
+            _appSettings.OnlineCustomServerUrl = MultiplayerServerUrl.NormalizeOrEmpty(value);
+            AppSettingsStore.Save(_appSettings);
+        }
+
         private static void AddThemeComboBoxItem(ComboBox comboBox, GameVisualThemeKind themeKind)
         {
             comboBox.Items.Add(new ComboBoxItem
             {
                 Content = GetThemeDisplayName(themeKind),
                 Tag = themeKind,
+            });
+        }
+
+        private static void AddNetworkModeComboBoxItem(ComboBox comboBox, OnlineServerMode mode, string label)
+        {
+            comboBox.Items.Add(new ComboBoxItem
+            {
+                Content = label,
+                Tag = mode
             });
         }
 
@@ -1303,6 +1451,11 @@ namespace Monopoly5D
                 AddButton("Video Options", () => _owner.ShowVideoOptionsOverlay());
                 AddButton("Controls", () => _owner.ShowControlsOverlay());
                 bool hasPlayableState = _owner.HasPlayableState();
+                if (!hasPlayableState)
+                {
+                    AddButton("Network Options", () => _owner.ShowNetworkOptionsOverlay());
+                }
+
                 if (hasPlayableState && _owner.IsMultiplayerHost)
                 {
                     AddButton("Manage Players", () => _owner.ShowManagePlayersOverlay());

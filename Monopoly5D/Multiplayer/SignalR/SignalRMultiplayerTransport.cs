@@ -27,7 +27,7 @@ namespace Monopoly5D
 
         public SignalRMultiplayerTransport(string serverUrl, string sessionId, byte localPlayerId, string playerName, string clientId = "")
         {
-            _serverUrl = string.IsNullOrWhiteSpace(serverUrl) ? "http://127.0.0.1:5055" : serverUrl.Trim();
+            _serverUrl = MultiplayerServerUrl.NormalizeOrDefault(serverUrl);
             _sessionId = string.IsNullOrWhiteSpace(sessionId) ? "default" : sessionId.Trim();
             _localPlayerId = localPlayerId;
             _playerName = string.IsNullOrWhiteSpace(playerName) ? $"Player{localPlayerId + 1}" : playerName.Trim();
@@ -36,7 +36,7 @@ namespace Monopoly5D
 
         public SignalRMultiplayerTransport(string serverUrl, string sessionId, string playerName, string clientId = "")
         {
-            _serverUrl = string.IsNullOrWhiteSpace(serverUrl) ? "http://127.0.0.1:5055" : serverUrl.Trim();
+            _serverUrl = MultiplayerServerUrl.NormalizeOrDefault(serverUrl);
             _sessionId = string.IsNullOrWhiteSpace(sessionId) ? "default" : sessionId.Trim();
             _localPlayerId = byte.MaxValue;
             _playerName = string.IsNullOrWhiteSpace(playerName) ? "Guest" : playerName.Trim();
@@ -60,7 +60,7 @@ namespace Monopoly5D
 
             _stopping = false;
             _connectionLostNotified = false;
-            string hubUrl = $"{_serverUrl.TrimEnd('/')}/multiplayer";
+            string hubUrl = MultiplayerServerUrl.ToHubUrl(_serverUrl);
             HubConnection connection = new HubConnectionBuilder()
                 .WithUrl(hubUrl, options =>
                 {

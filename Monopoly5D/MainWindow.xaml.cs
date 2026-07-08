@@ -65,7 +65,7 @@ namespace Monopoly5D
         private const double ViewportCullingScaleEpsilon = 0.000001;
         private const double WheelEpsilon = 0.01;
         private const double DesktopShutdownWatchdogSeconds = 4.0;
-        private const string DefaultMultiplayerServerUrl = "http://127.0.0.1:5055";
+        private const string DefaultMultiplayerServerUrl = MultiplayerServerUrl.DefaultLocalServerUrl;
         private const string MultiplayerServerUrlsEnvironmentVariable = "MONOPOLY5D_MULTIPLAYER_SERVER_URLS";
         private static readonly TimeSpan OnlineRunningGameProbeTimeout = TimeSpan.FromMilliseconds(750);
         private static readonly TimeSpan OnlineQuickDiscoveryTimeout = TimeSpan.FromMilliseconds(350);
@@ -914,14 +914,38 @@ namespace Monopoly5D
 
         private async Task<IReadOnlyList<string>> GetOnlineServerCandidatesAsync(bool quickDiscovery = false)
         {
-            List<string> candidates = [.. SignalRMultiplayerServer.GetCandidateUrls(DefaultMultiplayerServerUrl)];
-            AddDistinctServerUrls(candidates, GetConfiguredOnlineServerUrls());
-            TimeSpan discoveryTimeout = quickDiscovery ? OnlineQuickDiscoveryTimeout : OnlineRunningGameProbeTimeout;
-            foreach (string discoveredUrl in await LanMultiplayerDiscovery.DiscoverServersAsync(
-                discoveryTimeout,
-                returnAfterFirstResponse: quickDiscovery))
+            AppSettings settings = AppSettingsStore.Current;
+            List<string> candidates = [];
+            bool useLanDiscovery = settings.OnlineServerMode == OnlineServerMode.LanLocal;
+
+            switch (settings.OnlineServerMode)
             {
-                AddDistinctServerUrl(candidates, discoveredUrl);
+                case OnlineServerMode.CustomServer:
+                    if (!AddDistinctServerUrl(candidates, settings.OnlineCustomServerUrl))
+                    {
+                        AddDistinctServerUrl(candidates, MultiplayerServerUrl.DefaultPublicServerUrl);
+                    }
+                    break;
+                case OnlineServerMode.LanLocal:
+                    break;
+                case OnlineServerMode.PublicServer:
+                default:
+                    AddDistinctServerUrl(candidates, MultiplayerServerUrl.DefaultPublicServerUrl);
+                    break;
+            }
+
+            AddDistinctServerUrls(candidates, GetConfiguredOnlineServerUrls());
+
+            if (useLanDiscovery)
+            {
+                AddDistinctServerUrls(candidates, SignalRMultiplayerServer.GetCandidateUrls(DefaultMultiplayerServerUrl));
+                TimeSpan discoveryTimeout = quickDiscovery ? OnlineQuickDiscoveryTimeout : OnlineRunningGameProbeTimeout;
+                foreach (string discoveredUrl in await LanMultiplayerDiscovery.DiscoverServersAsync(
+                    discoveryTimeout,
+                    returnAfterFirstResponse: quickDiscovery))
+                {
+                    AddDistinctServerUrl(candidates, discoveredUrl);
+                }
             }
 
             return candidates;
@@ -931,22 +955,8 @@ namespace Monopoly5D
         {
             string raw = Environment.GetEnvironmentVariable(MultiplayerServerUrlsEnvironmentVariable) ?? string.Empty;
             return raw.Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Select(NormalizeConfiguredOnlineServerUrl)
+                .Select(MultiplayerServerUrl.NormalizeOrEmpty)
                 .Where(static url => !string.IsNullOrWhiteSpace(url));
-        }
-
-        private static string NormalizeConfiguredOnlineServerUrl(string url)
-        {
-            url = url.Trim();
-            if (string.IsNullOrWhiteSpace(url))
-            {
-                return string.Empty;
-            }
-
-            return url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
-                || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
-                    ? url
-                    : $"http://{url}";
         }
 
         private static void AddDistinctServerUrls(List<string> candidates, IEnumerable<string> urls)
@@ -957,20 +967,39 @@ namespace Monopoly5D
             }
         }
 
-        private static void AddDistinctServerUrl(List<string> candidates, string url)
+        private static bool AddDistinctServerUrl(List<string> candidates, string url)
         {
-            if (string.IsNullOrWhiteSpace(url)
+            string normalizedUrl = MultiplayerServerUrl.NormalizeOrEmpty(url);
+            if (string.IsNullOrWhiteSpace(normalizedUrl)
                 || candidates.Any(candidate =>
-                    string.Equals(candidate.TrimEnd('/'), url.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)))
+                    string.Equals(candidate.TrimEnd('/'), normalizedUrl.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)))
             {
-                return;
+                return false;
             }
 
-            candidates.Add(url);
+            candidates.Add(normalizedUrl);
+            return true;
         }
 
         private string GetAdvertisedOnlineServerUrl()
         {
+            AppSettings settings = AppSettingsStore.Current;
+            if (settings.OnlineServerMode == OnlineServerMode.PublicServer)
+            {
+                return MultiplayerServerUrl.DefaultPublicServerUrl;
+            }
+
+            if (settings.OnlineServerMode == OnlineServerMode.CustomServer)
+            {
+                string customUrl = MultiplayerServerUrl.NormalizeOrEmpty(settings.OnlineCustomServerUrl);
+                if (!string.IsNullOrWhiteSpace(customUrl))
+                {
+                    return customUrl;
+                }
+
+                return MultiplayerServerUrl.DefaultPublicServerUrl;
+            }
+
             if (_onlineSetupServer != null)
             {
                 return _onlineSetupServer.AdvertisedUrl;

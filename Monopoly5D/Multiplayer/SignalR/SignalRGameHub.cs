@@ -194,7 +194,13 @@ namespace Monopoly5D
         public async Task RegisterLobbyRoom(string roomCode, string clientId, string snapshotJson)
         {
             roomCode = NormalizeSessionId(roomCode);
+            clientId = NormalizeClientId(clientId);
             OnlineLobbySnapshot snapshot = DeserializeLobbySnapshot(snapshotJson);
+            if (!OnlineClientIdsCompatible(snapshot.HostClientId, clientId))
+            {
+                throw new HubException("Only the lobby host can publish this room.");
+            }
+
             NormalizeLobbySlots(snapshot);
             snapshotJson = JsonSerializer.Serialize(snapshot, SerializerOptions);
             LobbyRooms[roomCode] = snapshotJson;
@@ -207,12 +213,19 @@ namespace Monopoly5D
         {
             oldRoomCode = NormalizeSessionId(oldRoomCode);
             newRoomCode = NormalizeSessionId(newRoomCode);
+            EnsureLobbyCallerIsHost(oldRoomCode);
             OnlineLobbySnapshot snapshot = DeserializeLobbySnapshot(snapshotJson);
+            if (!LobbyConnections.TryGetValue(Context.ConnectionId, out LobbyConnectionInfo? lobbyInfo)
+                || !OnlineClientIdsCompatible(snapshot.HostClientId, lobbyInfo.ClientId))
+            {
+                throw new HubException("Only the lobby host can change the room code.");
+            }
+
             NormalizeLobbySlots(snapshot);
             snapshotJson = JsonSerializer.Serialize(snapshot, SerializerOptions);
             LobbyRooms.TryRemove(oldRoomCode, out _);
             LobbyRooms[newRoomCode] = snapshotJson;
-            LobbyConnections[Context.ConnectionId] = new LobbyConnectionInfo(newRoomCode, snapshot.HostClientId);
+            LobbyConnections[Context.ConnectionId] = new LobbyConnectionInfo(newRoomCode, lobbyInfo.ClientId);
             await Groups.RemoveFromGroupAsync(Context.ConnectionId, GetLobbyGroup(oldRoomCode));
             await Groups.AddToGroupAsync(Context.ConnectionId, GetLobbyGroup(newRoomCode));
             await Clients.Group(GetLobbyGroup(oldRoomCode)).SendAsync("ReceiveLobbySnapshot", snapshotJson);
@@ -222,6 +235,7 @@ namespace Monopoly5D
         public async Task<string> JoinLobbyRoom(string roomCode, string clientId)
         {
             roomCode = NormalizeSessionId(roomCode);
+            clientId = NormalizeClientId(clientId);
             if (!LobbyRooms.TryGetValue(roomCode, out string? snapshotJson))
             {
                 throw new HubException("No hosted room is using that code.");
@@ -266,13 +280,28 @@ namespace Monopoly5D
         public async Task UpdateLobbySnapshot(string roomCode, string clientId, string snapshotJson)
         {
             roomCode = NormalizeSessionId(roomCode);
+            if (!LobbyConnections.TryGetValue(Context.ConnectionId, out LobbyConnectionInfo? lobbyInfo)
+                || !string.Equals(lobbyInfo.RoomCode, roomCode, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new HubException("This client is not connected to that lobby.");
+            }
+
+            clientId = lobbyInfo.ClientId;
             if (!LobbyRooms.TryGetValue(roomCode, out string? oldSnapshotJson))
             {
                 throw new HubException("No hosted room is using that code.");
             }
 
+            OnlineLobbySnapshot oldSnapshot = DeserializeLobbySnapshot(oldSnapshotJson);
             OnlineLobbySnapshot newSnapshot = DeserializeLobbySnapshot(snapshotJson);
+            NormalizeLobbySlots(oldSnapshot);
             NormalizeLobbySlots(newSnapshot);
+            if (!OnlineClientIdsCompatible(oldSnapshot.HostClientId, clientId)
+                && !IsAllowedGuestLobbySnapshotUpdate(oldSnapshot, newSnapshot, clientId))
+            {
+                throw new HubException("Guests can only update their own lobby slot.");
+            }
+
             snapshotJson = JsonSerializer.Serialize(newSnapshot, SerializerOptions);
             await NotifyKickedLobbyClientsAsync(roomCode, oldSnapshotJson, snapshotJson);
             LobbyRooms[roomCode] = snapshotJson;
@@ -282,6 +311,7 @@ namespace Monopoly5D
         public async Task StartLobbyGame(string roomCode, string snapshotJson)
         {
             roomCode = NormalizeSessionId(roomCode);
+            EnsureLobbyCallerIsHost(roomCode);
             OnlineLobbySnapshot snapshot = DeserializeLobbySnapshot(snapshotJson);
             NormalizeLobbySlots(snapshot);
             snapshotJson = JsonSerializer.Serialize(snapshot, SerializerOptions);
@@ -314,8 +344,14 @@ namespace Monopoly5D
         public async Task LeaveLobbyRoom(string roomCode, string clientId)
         {
             roomCode = NormalizeSessionId(roomCode);
+            clientId = NormalizeClientId(clientId);
             string groupName = GetLobbyGroup(roomCode);
-            LobbyConnections.TryRemove(Context.ConnectionId, out _);
+            if (LobbyConnections.TryRemove(Context.ConnectionId, out LobbyConnectionInfo? lobbyInfo)
+                && string.Equals(lobbyInfo.RoomCode, roomCode, StringComparison.OrdinalIgnoreCase))
+            {
+                clientId = lobbyInfo.ClientId;
+            }
+
             if (!LobbyRooms.TryGetValue(roomCode, out string? snapshotJson))
             {
                 await Groups.RemoveFromGroupAsync(Context.ConnectionId, groupName);
@@ -589,6 +625,96 @@ namespace Monopoly5D
         {
             return OnlineClientIdMatches(firstClientId, secondClientId)
                 || OnlineClientIdMatches(secondClientId, firstClientId);
+        }
+
+        private void EnsureLobbyCallerIsHost(string roomCode)
+        {
+            if (!LobbyConnections.TryGetValue(Context.ConnectionId, out LobbyConnectionInfo? lobbyInfo)
+                || !string.Equals(lobbyInfo.RoomCode, roomCode, StringComparison.OrdinalIgnoreCase)
+                || !LobbyRooms.TryGetValue(roomCode, out string? snapshotJson))
+            {
+                throw new HubException("Only the lobby host can perform this action.");
+            }
+
+            OnlineLobbySnapshot snapshot = DeserializeLobbySnapshot(snapshotJson);
+            if (!OnlineClientIdsCompatible(snapshot.HostClientId, lobbyInfo.ClientId))
+            {
+                throw new HubException("Only the lobby host can perform this action.");
+            }
+        }
+
+        private static bool IsAllowedGuestLobbySnapshotUpdate(
+            OnlineLobbySnapshot oldSnapshot,
+            OnlineLobbySnapshot newSnapshot,
+            string clientId)
+        {
+            if (string.IsNullOrWhiteSpace(clientId)
+                || !LobbySettingsMatch(oldSnapshot, newSnapshot)
+                || oldSnapshot.Slots.Count != newSnapshot.Slots.Count)
+            {
+                return false;
+            }
+
+            int ownIndex = oldSnapshot.Slots.FindIndex(slot =>
+                slot.IsAssigned
+                && !slot.IsDeleted
+                && OnlineClientIdsCompatible(slot.ClientId, clientId));
+            if (ownIndex < 0)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < oldSnapshot.Slots.Count; i++)
+            {
+                OnlineLobbySlotSnapshot oldSlot = oldSnapshot.Slots[i];
+                OnlineLobbySlotSnapshot newSlot = newSnapshot.Slots[i];
+                if (i == ownIndex)
+                {
+                    if (!oldSlot.IsAssigned
+                        || !newSlot.IsAssigned
+                        || oldSlot.IsDeleted != newSlot.IsDeleted
+                        || !OnlineClientIdsCompatible(oldSlot.ClientId, newSlot.ClientId)
+                        || !OnlineClientIdsCompatible(newSlot.ClientId, clientId))
+                    {
+                        return false;
+                    }
+
+                    continue;
+                }
+
+                if (!LobbySlotsMatchExactly(oldSlot, newSlot))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static bool LobbySettingsMatch(OnlineLobbySnapshot oldSnapshot, OnlineLobbySnapshot newSnapshot)
+        {
+            return string.Equals(oldSnapshot.RoomCode, newSnapshot.RoomCode, StringComparison.OrdinalIgnoreCase)
+                && OnlineClientIdsCompatible(oldSnapshot.HostClientId, newSnapshot.HostClientId)
+                && oldSnapshot.RandomizePlayerOrder == newSnapshot.RandomizePlayerOrder
+                && oldSnapshot.HardBankruptcy == newSnapshot.HardBankruptcy
+                && oldSnapshot.JailPresent == newSnapshot.JailPresent
+                && oldSnapshot.ForceAuctions == newSnapshot.ForceAuctions
+                && oldSnapshot.StrictPresence == newSnapshot.StrictPresence
+                && oldSnapshot.WinCondition == newSnapshot.WinCondition
+                && oldSnapshot.StartingCapital == newSnapshot.StartingCapital
+                && oldSnapshot.TravelCarryMoneyLimit == newSnapshot.TravelCarryMoneyLimit
+                && oldSnapshot.TravelCarryCardLimit == newSnapshot.TravelCarryCardLimit
+                && string.Equals(oldSnapshot.GameServerUrl, newSnapshot.GameServerUrl, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool LobbySlotsMatchExactly(OnlineLobbySlotSnapshot oldSlot, OnlineLobbySlotSnapshot newSlot)
+        {
+            return oldSlot.IsAssigned == newSlot.IsAssigned
+                && oldSlot.IsConnected == newSlot.IsConnected
+                && oldSlot.IsDeleted == newSlot.IsDeleted
+                && string.Equals(oldSlot.ClientId, newSlot.ClientId, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(oldSlot.Name, newSlot.Name, StringComparison.Ordinal)
+                && oldSlot.ColorIndex == newSlot.ColorIndex;
         }
 
         private void ValidateRunningGameRegistration(string sessionId, OnlineRunningGameSnapshot snapshot)

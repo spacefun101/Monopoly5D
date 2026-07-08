@@ -21,7 +21,7 @@ namespace Monopoly5D
 
         private SignalROnlineLobbyClient(string serverUrl, string roomCode, string clientId)
         {
-            _serverUrl = string.IsNullOrWhiteSpace(serverUrl) ? "http://127.0.0.1:5055" : serverUrl.Trim();
+            _serverUrl = MultiplayerServerUrl.NormalizeOrDefault(serverUrl);
             RoomCode = roomCode;
             _clientId = clientId;
         }
@@ -81,7 +81,7 @@ namespace Monopoly5D
             string clientId,
             CancellationToken cancellationToken = default)
         {
-            string hubUrl = $"{(string.IsNullOrWhiteSpace(serverUrl) ? "http://127.0.0.1:5055" : serverUrl.Trim()).TrimEnd('/')}/multiplayer";
+            string hubUrl = MultiplayerServerUrl.ToHubUrl(serverUrl);
             HubConnection connection = new HubConnectionBuilder()
                 .WithUrl(hubUrl)
                 .Build();
@@ -122,7 +122,7 @@ namespace Monopoly5D
             string sessionId,
             CancellationToken cancellationToken = default)
         {
-            string hubUrl = $"{(string.IsNullOrWhiteSpace(serverUrl) ? "http://127.0.0.1:5055" : serverUrl.Trim()).TrimEnd('/')}/multiplayer";
+            string hubUrl = MultiplayerServerUrl.ToHubUrl(serverUrl);
             HubConnection connection = new HubConnectionBuilder()
                 .WithUrl(hubUrl)
                 .Build();
@@ -232,7 +232,7 @@ namespace Monopoly5D
 
         private async Task StartConnectionAsync(CancellationToken cancellationToken)
         {
-            string hubUrl = $"{_serverUrl.TrimEnd('/')}/multiplayer";
+            string hubUrl = MultiplayerServerUrl.ToHubUrl(_serverUrl);
             HubConnection connection = new HubConnectionBuilder()
                 .WithUrl(hubUrl)
                 .WithAutomaticReconnect()
