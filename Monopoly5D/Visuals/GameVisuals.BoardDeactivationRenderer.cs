@@ -35,7 +35,7 @@ namespace Monopoly5D
             {
                 _bankVisuals.ClearBoardState(board);
 
-                DrawingGroup[] groups = [new(), new(), new()];
+                DrawingGroup group = new();
 
                 if (!_boardVisualRegistry.TryGetSpaceButtons(board, out List<GameButton>? spaceButtons) || spaceButtons == null || spaceButtons.Count == 0)
                 {
@@ -49,12 +49,8 @@ namespace Monopoly5D
 
                 List<GameButton> buttons = [.. boardButtons, .. spaceButtons];
 
-                using (DrawingContext dc0 = groups[0].Open())
-                using (DrawingContext dc1 = groups[1].Open())
-                using (DrawingContext dc2 = groups[2].Open())
+                using (DrawingContext dc = group.Open())
                 {
-                    DrawingContext[] dcs = [dc0, dc1, dc2];
-
                     foreach (GameButton button in buttons)
                     {
                         double x = 0;
@@ -77,8 +73,6 @@ namespace Monopoly5D
 
                         double width = button.Visual.Width;
                         double height = button.Visual.Height;
-                        Brush[] buttonBrushes = [button.Pressed, button.Normal, button.Hover];
-
                         if (rotation % 2 == 1)
                         {
                             x += (height - width) / 2;
@@ -87,14 +81,10 @@ namespace Monopoly5D
 
                         Point center = new(x + width / 2.0, y + height / 2.0);
 
-                        for (byte i = 0; i < 3; ++i)
-                        {
-                            DrawingContext dc = dcs[i];
-                            dc.PushTransform(new RotateTransform(90 * rotation, center.X, center.Y));
-                            dc.DrawRectangle(buttonBrushes[i], null, new Rect(x, y, width, height));
-                            DrawButtonText(button, dc, x, y);
-                            dc.Pop();
-                        }
+                        dc.PushTransform(new RotateTransform(90 * rotation, center.X, center.Y));
+                        dc.DrawRectangle(button.Normal, null, new Rect(x, y, width, height));
+                        DrawButtonText(button, dc, x, y);
+                        dc.Pop();
                     }
 
                     foreach (Token token in board.Tokens)
@@ -107,19 +97,13 @@ namespace Monopoly5D
                         y += radius;
 
                         Brush[] tokenBrushes = InactiveTokenBrushes[token.PlayerId];
-                        for (byte i = 0; i < 3; ++i)
-                        {
-                            dcs[i].DrawEllipse(tokenBrushes[i], null, new Point(x, y), radius, radius);
-                        }
+                        dc.DrawEllipse(tokenBrushes[1], null, new Point(x, y), radius, radius);
                     }
                 }
 
-                Brush[] brushes = new Brush[3];
-                for (byte i = 0; i < 3; ++i)
-                {
-                    groups[i].Freeze();
-                    brushes[i] = CreateFrozenBitmapBrush(groups[i], BoardSize, BoardSize, Stretch.Uniform, DeactivatedBoardRasterScale);
-                }
+                group.Freeze();
+                Brush brush = CreateFrozenBitmapBrush(group, BoardSize, BoardSize, Stretch.Uniform, DeactivatedBoardRasterScale);
+                Brush[] brushes = [brush, brush, brush];
 
                 _owner.HandleBoardButtonsBeingRemoved(board);
 

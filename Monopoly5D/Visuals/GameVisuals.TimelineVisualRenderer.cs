@@ -45,7 +45,9 @@ namespace Monopoly5D
             private double TimelineStartPlayerMarkerBorderThickness { get; } = 6.0;
             private double TimelineBranchOffsetMin { get; } = 150.0;
             private double TimelineBranchOffsetMax { get; } = 450.0;
-            private double TimelineRasterScale { get; } = 1.5;
+            private double TimelineRasterScale { get; } = 1.0;
+            private int MaxTimelineRasterSidePixels { get; } = 4096;
+            private long MaxTimelineRasterAreaPixels { get; } = 8_000_000;
             private double TimelineLabelFontSize { get; } = 60.0;
             private double TimelineLabelOffsetX { get; } = 35.0;
             private double TimelineLabelOffsetY { get; } = -75.0;
@@ -705,6 +707,12 @@ namespace Monopoly5D
 
                 int pixelWidth = Math.Max(1, (int)Math.Ceiling(widthDip * dpi.DpiScaleX * clampedScale));
                 int pixelHeight = Math.Max(1, (int)Math.Ceiling(heightDip * dpi.DpiScaleY * clampedScale));
+                if (pixelWidth > MaxTimelineRasterSidePixels
+                    || pixelHeight > MaxTimelineRasterSidePixels
+                    || (long)pixelWidth * pixelHeight > MaxTimelineRasterAreaPixels)
+                {
+                    return CreateVectorDrawingVisual(drawing, worldBounds);
+                }
 
                 DrawingVisual visual = new();
                 using (DrawingContext dc = visual.RenderOpen())
@@ -727,6 +735,33 @@ namespace Monopoly5D
                     Source = bitmap,
                     IsHitTestVisible = false,
                     CacheMode = new BitmapCache()
+                };
+                RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+                Canvas.SetLeft(image, worldBounds.X);
+                Canvas.SetTop(image, worldBounds.Y);
+                return image;
+            }
+
+            private static FrameworkElement CreateVectorDrawingVisual(Drawing drawing, Rect worldBounds)
+            {
+                DrawingGroup translatedDrawing = new();
+                using (DrawingContext dc = translatedDrawing.Open())
+                {
+                    dc.PushTransform(new TranslateTransform(-worldBounds.X, -worldBounds.Y));
+                    dc.DrawDrawing(drawing);
+                    dc.Pop();
+                }
+
+                translatedDrawing.Freeze();
+                DrawingImage source = new(translatedDrawing);
+                source.Freeze();
+
+                Image image = new()
+                {
+                    Width = Math.Max(1.0, worldBounds.Width),
+                    Height = Math.Max(1.0, worldBounds.Height),
+                    Source = source,
+                    IsHitTestVisible = false
                 };
                 RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
                 Canvas.SetLeft(image, worldBounds.X);

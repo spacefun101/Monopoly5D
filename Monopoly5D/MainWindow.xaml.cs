@@ -43,8 +43,6 @@ namespace Monopoly5D
         private readonly DispatcherTimer _cameraInputTimer;
         private readonly DispatcherTimer _interactionEndTimer;
         private readonly DispatcherTimer _interactionQualityRestoreTimer;
-        private readonly BitmapCache _interactionBitmapCache = new();
-
         private bool _inInteractionPerfMode;
         private bool _tokenMovementInteractionLocked;
         private double _pendingWheelSteps;
@@ -3651,7 +3649,7 @@ namespace Monopoly5D
             }
 
             _inInteractionPerfMode = true;
-            Viewport.CacheMode = _interactionBitmapCache;
+            Viewport.CacheMode = null;
             RenderOptions.SetBitmapScalingMode(Viewport, BitmapScalingMode.LowQuality);
             ApplyHitTestMode();
         }
@@ -3702,7 +3700,6 @@ namespace Monopoly5D
 
         private void PrewarmInteractionCache()
         {
-            Viewport.CacheMode = _interactionBitmapCache;
             Viewport.CacheMode = null;
         }
 

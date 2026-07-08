@@ -145,7 +145,7 @@ namespace Monopoly5D
             return GetFitAwareUIScale(availableWidth, availableHeight, designWidth, designHeight, minimumScale);
         }
 
-        private const double DeactivatedBoardRasterScale = 2.0;
+        private const double DeactivatedBoardRasterScale = 1.0;
         // Updates the visuals of a timeline
         public void UpdateTimelineVisuals(Timeline timeline)
         {

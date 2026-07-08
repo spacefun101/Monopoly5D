@@ -591,7 +591,20 @@ namespace Monopoly5D
                 return;
             }
 
-            ApplySnapshotNow(snapshot);
+            try
+            {
+                ApplySnapshotNow(snapshot);
+            }
+            catch (OutOfMemoryException)
+            {
+                GC.Collect();
+            }
+            catch (InvalidOperationException)
+            {
+            }
+            catch (ArgumentException)
+            {
+            }
         }
 
         private void ApplySnapshotNow(PreparedMultiplayerSnapshot snapshot)
