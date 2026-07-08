@@ -32,7 +32,8 @@ namespace Monopoly5D
             }
 
             double currentScale = RemoteCursorScale;
-            if (System.Math.Abs(_lastRemoteCursorScale - currentScale) > 0.001)
+            if (double.IsNaN(_lastRemoteCursorScale)
+                || System.Math.Abs(_lastRemoteCursorScale - currentScale) > 0.001)
             {
                 ClearRemoteCursorVisuals();
                 _lastRemoteCursorScale = currentScale;
