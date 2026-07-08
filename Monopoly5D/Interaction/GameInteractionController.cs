@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using System.Windows.Threading;
 using Monopoly5D.Trading;
 
@@ -19,6 +20,7 @@ namespace Monopoly5D
 
         private const int ManualRollDiceCount = 2;
         private const double AutorollOverlayPollMs = 100.0;
+        private const double AutorollRemoteResponseGraceMs = 2000.0;
         private const double RemoteChoiceFollowUpHudSuppressMs = 650.0;
         private const string CommandAdvanceTurn = MultiplayerCommandTypes.AdvanceTurn;
         private const string CommandRollToken = MultiplayerCommandTypes.RollToken;
@@ -62,6 +64,12 @@ namespace Monopoly5D
         private AutorollPhase _autorollPhaseAfterOverlayWait;
         private bool _autorollPaused;
         private bool _autorollCameraSnapEnabled = true;
+        private long _multiplayerSnapshotRestoreCount;
+        private long _autorollRemoteStartSnapshotRestoreCount;
+        private DateTime _autorollRemoteWaitStartedUtc;
+        private DateTime _autorollLastBlockingActivityUtc;
+        private bool _autorollAwaitingRemoteResolution;
+        private bool _autorollSawRemoteBlockingActivity;
 
         public GameInteractionController(GameSession session, GameVisuals renderer)
         {
@@ -2009,6 +2017,8 @@ namespace Monopoly5D
                 return;
             }
 
+            NoteAutorollRemoteInputRequested();
+
             switch (request.Kind)
             {
                 case MultiplayerChoiceKind.Board:
@@ -2832,6 +2842,7 @@ namespace Monopoly5D
 
         private void HandleMultiplayerSnapshotMetadataReceived(SaveGameMetadata metadata)
         {
+            Interlocked.Increment(ref _multiplayerSnapshotRestoreCount);
             TryShowPendingRemoteDrawnCardPreviews();
         }
 
@@ -3024,6 +3035,8 @@ namespace Monopoly5D
             {
                 return;
             }
+
+            NoteAutorollRemoteInputRequested();
 
             SpaceCategory category = _engine.State.Spaces[payload.SpaceIndex].Category;
             bool isStreet = IsStreetCategory(category);
@@ -3538,9 +3551,7 @@ namespace Monopoly5D
 
             if (TrySendGuestRollCommand(token, rolledTotal, rolledDice, []))
             {
-                _autorollPhaseAfterOverlayWait = AutorollPhase.PostRollDelay;
-                _autorollPhase = AutorollPhase.WaitingForOverlay;
-                StartAutorollTimer(AppSettingsStore.Current.AutorollStepDelayMs);
+                BeginAutorollRemoteResolutionWait();
                 return;
             }
 
@@ -3573,6 +3584,12 @@ namespace Monopoly5D
                     ExecutePendingAutorollRoll();
                     break;
                 case AutorollPhase.WaitingForOverlay:
+                    if (ShouldKeepWaitingForAutorollRemoteResolution())
+                    {
+                        StartAutorollTimer(AutorollOverlayPollMs);
+                        break;
+                    }
+
                     if (HasBlockingRendererActivity())
                     {
                         StartAutorollTimer(AutorollOverlayPollMs);
@@ -3629,6 +3646,75 @@ namespace Monopoly5D
             _autorollTimer.Start();
         }
 
+        private void BeginAutorollRemoteResolutionWait()
+        {
+            _autorollAwaitingRemoteResolution = true;
+            _autorollSawRemoteBlockingActivity = false;
+            _autorollRemoteStartSnapshotRestoreCount = Interlocked.Read(ref _multiplayerSnapshotRestoreCount);
+            _autorollRemoteWaitStartedUtc = DateTime.UtcNow;
+            _autorollLastBlockingActivityUtc = DateTime.MinValue;
+            _autorollPhaseAfterOverlayWait = AutorollPhase.PostRollDelay;
+            _autorollPhase = AutorollPhase.WaitingForOverlay;
+            StartAutorollTimer(AutorollOverlayPollMs);
+        }
+
+        private void NoteAutorollRemoteInputRequested()
+        {
+            if (!_autorollAwaitingRemoteResolution)
+            {
+                return;
+            }
+
+            _autorollSawRemoteBlockingActivity = true;
+            _autorollLastBlockingActivityUtc = DateTime.UtcNow;
+        }
+
+        private bool ShouldKeepWaitingForAutorollRemoteResolution()
+        {
+            if (!_autorollAwaitingRemoteResolution)
+            {
+                return false;
+            }
+
+            DateTime now = DateTime.UtcNow;
+            if (HasBlockingRendererActivity())
+            {
+                _autorollSawRemoteBlockingActivity = true;
+                _autorollLastBlockingActivityUtc = now;
+                return true;
+            }
+
+            if (_autorollSawRemoteBlockingActivity)
+            {
+                if ((now - _autorollLastBlockingActivityUtc).TotalMilliseconds < RemoteChoiceFollowUpHudSuppressMs)
+                {
+                    return true;
+                }
+
+                ClearAutorollRemoteResolutionWait();
+                return false;
+            }
+
+            bool sawSnapshot = Interlocked.Read(ref _multiplayerSnapshotRestoreCount) > _autorollRemoteStartSnapshotRestoreCount;
+            bool pastGraceWindow = (now - _autorollRemoteWaitStartedUtc).TotalMilliseconds >= AutorollRemoteResponseGraceMs;
+            if (!sawSnapshot || !pastGraceWindow)
+            {
+                return true;
+            }
+
+            ClearAutorollRemoteResolutionWait();
+            return false;
+        }
+
+        private void ClearAutorollRemoteResolutionWait()
+        {
+            _autorollAwaitingRemoteResolution = false;
+            _autorollSawRemoteBlockingActivity = false;
+            _autorollRemoteStartSnapshotRestoreCount = 0;
+            _autorollRemoteWaitStartedUtc = DateTime.MinValue;
+            _autorollLastBlockingActivityUtc = DateTime.MinValue;
+        }
+
         private bool HasBlockingRendererActivity()
         {
             return _renderer.HasActiveUiOverlay
@@ -3659,6 +3745,7 @@ namespace Monopoly5D
             _autorollPhaseAfterOverlayWait = AutorollPhase.None;
             _autorollPaused = false;
             _autorollCameraSnapEnabled = true;
+            ClearAutorollRemoteResolutionWait();
 
             if (clearPromptOverlay)
             {

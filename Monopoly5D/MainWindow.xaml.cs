@@ -806,7 +806,9 @@ namespace Monopoly5D
                 return;
             }
 
-            ShowLoadingScreen("Joining", showProgressBar: false);
+            ShowLoadingScreen("Loading game", showProgressBar: true);
+            IProgress<double> progress = new LoadingProgressReporter(ReportLoadingProgress);
+            progress.Report(0.04);
             List<OnlineLobbySlotSnapshot> assignedSlots = [.. snapshot.Slots.Where(static slot => slot.IsAssigned)];
             byte[] guestColors = [.. assignedSlots.Select((slot, index) => slot.ColorIndex ?? (byte)(index % 8))];
             string[] guestNames = [.. assignedSlots.Select((slot, index) =>
@@ -824,13 +826,13 @@ namespace Monopoly5D
             _currentOnlinePlayerClientIds = [.. assignedSlots.Select(static slot => slot.ClientId)];
             if (localPlayerIndex < 0 || localPlayerIndex >= assignedSlots.Count)
             {
+                HideLoadingScreen();
                 MessageBox.Show(
                     this,
                     "The online game started, but this client was not present in the final lobby roster.",
                     "Multiplayer Join Failed",
                     MessageBoxButton.OK,
                     MessageBoxImage.Warning);
-                HideLoadingScreen();
                 return;
             }
 
@@ -843,15 +845,23 @@ namespace Monopoly5D
 
             GameDefinition definition = CreateDefinitionWithStartingCapital(1500);
             GameSession guestSession = _sessionManager.CreateSession(definition);
+            TaskCompletionSource<object?> firstSnapshotRestored = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            void HandleFirstSnapshotRestored(SaveGameMetadata _) => firstSnapshotRestored.TrySetResult(null);
+            bool firstSnapshotHandlerAttached = false;
             try
             {
                 AttachMultiplayerSnapshotMetadataHandler(guestSession);
-                guestSession.AttachRenderer(this, guestColors, guestNames, AppSettingsStore.Current.VisualTheme);
+                guestSession.MultiplayerSnapshotMetadataReceived += HandleFirstSnapshotRestored;
+                firstSnapshotHandlerAttached = true;
+
+                IProgress<double> renderProgress = MapLoadingProgress(progress, 0.18, 0.58);
+                guestSession.AttachRenderer(this, guestColors, guestNames, AppSettingsStore.Current.VisualTheme, renderProgress: renderProgress);
                 if (guestSession.Renderer != null)
                 {
                     WireRendererRequests(guestSession.Renderer);
                 }
 
+                progress.Report(0.62);
                 await guestSession.StartSignalRGuestAsync(
                     gameServerUrl,
                     localPlayerId: (byte)localPlayerIndex,
@@ -860,6 +870,19 @@ namespace Monopoly5D
                     sessionId: normalizedRoomCode,
                     hostPlayerId: (byte)Math.Max(0, hostPlayerIndex));
 
+                progress.Report(0.72);
+                using (CancellationTokenSource firstSnapshotWait = new(TimeSpan.FromSeconds(10)))
+                {
+                    try
+                    {
+                        await firstSnapshotRestored.Task.WaitAsync(firstSnapshotWait.Token);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                    }
+                }
+
+                progress.Report(0.88);
                 string claimPayload = JsonSerializer.Serialize(
                     new MultiplayerPlayerManagementCommandPayload((byte)localPlayerIndex, localClientId));
                 await guestSession.SendMultiplayerCommandAsync(MultiplayerCommandTypes.PlayerClaimed, claimPayload);
@@ -888,6 +911,7 @@ namespace Monopoly5D
                 UpdateViewportCulling();
                 ApplyHitTestMode();
                 PrewarmInteractionCache();
+                progress.Report(1.0);
                 HideLoadingScreen();
             }
             catch (Exception ex)
@@ -900,6 +924,13 @@ namespace Monopoly5D
                     "Multiplayer Join Failed",
                     MessageBoxButton.OK,
                     MessageBoxImage.Warning);
+            }
+            finally
+            {
+                if (firstSnapshotHandlerAttached)
+                {
+                    guestSession.MultiplayerSnapshotMetadataReceived -= HandleFirstSnapshotRestored;
+                }
             }
         }
 

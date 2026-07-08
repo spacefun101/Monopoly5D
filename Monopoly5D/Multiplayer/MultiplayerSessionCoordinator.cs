@@ -11,7 +11,7 @@ namespace Monopoly5D
 {
     internal sealed class MultiplayerSessionCoordinator : IAsyncDisposable
     {
-        private const int SnapshotThrottleMilliseconds = 100;
+        private const int SnapshotThrottleMilliseconds = 350;
         private const int CursorThrottleMilliseconds = 33;
         private const int SnapshotDeferralRetryMilliseconds = 50;
         private const int GuestSnapshotCoalesceMilliseconds = 40;
@@ -740,17 +740,7 @@ namespace Monopoly5D
 
         private static bool ShouldScheduleSnapshotAfterCommand(MultiplayerCommandMessage? command)
         {
-            return command?.CommandType switch
-            {
-                null => false,
-                MultiplayerCommandTypes.TokenRollPreview => false,
-                MultiplayerCommandTypes.TokenRollPreviewClear => false,
-                MultiplayerCommandTypes.TokenAdvancePreview => false,
-                MultiplayerCommandTypes.DrawnCardPreview => false,
-                MultiplayerCommandTypes.DrawnCardPreviewClear => false,
-                MultiplayerCommandTypes.ChatMessage => false,
-                _ => true
-            };
+            return false;
         }
 
         private void ScheduleSnapshotBroadcast()
@@ -760,35 +750,37 @@ namespace Monopoly5D
                 return;
             }
 
+            CancellationTokenSource cts = new();
             lock (_snapshotSync)
             {
-                if (_snapshotThrottleCts != null)
-                {
-                    return;
-                }
+                _snapshotThrottleCts?.Cancel();
+                _snapshotThrottleCts = cts;
+            }
 
-                _snapshotThrottleCts = new CancellationTokenSource();
-                CancellationToken token = _snapshotThrottleCts.Token;
-                _ = Task.Run(async () =>
+            CancellationToken token = cts.Token;
+            _ = Task.Run(async () =>
+            {
+                try
                 {
-                    try
+                    await Task.Delay(SnapshotThrottleMilliseconds, token);
+                    await BroadcastSnapshotAsync(token);
+                }
+                catch (OperationCanceledException)
+                {
+                }
+                finally
+                {
+                    lock (_snapshotSync)
                     {
-                        await Task.Delay(SnapshotThrottleMilliseconds, token);
-                        await BroadcastSnapshotAsync(token);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                    }
-                    finally
-                    {
-                        lock (_snapshotSync)
+                        if (ReferenceEquals(_snapshotThrottleCts, cts))
                         {
-                            _snapshotThrottleCts?.Dispose();
                             _snapshotThrottleCts = null;
                         }
                     }
-                }, token);
-            }
+
+                    cts.Dispose();
+                }
+            }, CancellationToken.None);
         }
 
         private async Task BroadcastSnapshotSafelyAsync()
