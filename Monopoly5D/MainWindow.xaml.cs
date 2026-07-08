@@ -67,6 +67,7 @@ namespace Monopoly5D
         private const double DesktopShutdownWatchdogSeconds = 4.0;
         private const string DefaultMultiplayerServerUrl = MultiplayerServerUrl.DefaultLocalServerUrl;
         private const string MultiplayerServerUrlsEnvironmentVariable = "MONOPOLY5D_MULTIPLAYER_SERVER_URLS";
+        private static readonly TimeSpan OnlineSetupJoinTimeout = TimeSpan.FromSeconds(6);
         private static readonly TimeSpan OnlineRunningGameProbeTimeout = TimeSpan.FromMilliseconds(750);
         private static readonly TimeSpan OnlineQuickDiscoveryTimeout = TimeSpan.FromMilliseconds(350);
         private bool _desktopShutdownWatchdogStarted;
@@ -376,15 +377,12 @@ namespace Monopoly5D
                 }
 
                 IReadOnlyList<string> candidates = await GetOnlineServerCandidatesAsync(quickDiscovery: true);
-                Task<OnlineSetupJoinProbeResult> setupJoinTask =
-                    TryJoinOnlineSetupRoomAsync(candidates, normalizedRoomCode, clientId);
-                Task<OnlineRunningGameProbeResult> runningGameTask =
-                    FindOnlineRunningGameByCodeAsync(normalizedRoomCode, candidates);
-                await Task.WhenAll(setupJoinTask, runningGameTask);
-
-                OnlineSetupJoinProbeResult setupJoinResult = await setupJoinTask;
+                OnlineSetupJoinProbeResult setupJoinResult =
+                    await TryJoinOnlineSetupRoomAsync(candidates, normalizedRoomCode, clientId);
                 if (setupJoinResult.Client != null && setupJoinResult.Snapshot != null)
                 {
+                    HideLoadingScreen();
+                    joiningScreenVisible = false;
                     _onlineLobbyClient = setupJoinResult.Client;
                     _onlineLobbyIsHost = false;
                     _onlineLobbyServerUrl = setupJoinResult.Client.ServerUrl;
@@ -399,7 +397,8 @@ namespace Monopoly5D
                     return OnlineJoinResult.Full;
                 }
 
-                OnlineRunningGameProbeResult runningGameResult = await runningGameTask;
+                OnlineRunningGameProbeResult runningGameResult =
+                    await FindOnlineRunningGameByCodeAsync(normalizedRoomCode, candidates);
                 if (runningGameResult.Game != null)
                 {
                     HideLoadingScreen();
@@ -442,25 +441,32 @@ namespace Monopoly5D
                 return OnlineSetupJoinProbeResult.NotFound();
             }
 
-            OnlineSetupJoinProbeResult[] results = await Task.WhenAll(
-                candidates.Select(serverUrl => ProbeOnlineSetupRoomAsync(serverUrl, roomCode, clientId)));
-
-            OnlineSetupJoinProbeResult? joined = results.FirstOrDefault(static result =>
-                result.Result == OnlineJoinResult.Joined
-                && result.Client != null
-                && result.Snapshot != null);
-
-            foreach (OnlineSetupJoinProbeResult result in results)
+            OnlineSetupJoinProbeResult? full = null;
+            OnlineSetupJoinProbeResult? failure = null;
+            foreach (string serverUrl in candidates)
             {
-                if (result.Client != null && !ReferenceEquals(result.Client, joined?.Client))
+                OnlineSetupJoinProbeResult result = await ProbeOnlineSetupRoomAsync(serverUrl, roomCode, clientId);
+                if (result.Result == OnlineJoinResult.Joined
+                    && result.Client != null
+                    && result.Snapshot != null)
                 {
-                    await result.Client.DisposeAsync();
+                    return result;
+                }
+
+                if (result.Result == OnlineJoinResult.Full)
+                {
+                    full ??= result;
+                    continue;
+                }
+
+                if (result.Failure != null)
+                {
+                    failure ??= result;
                 }
             }
 
-            return joined
-                ?? results.FirstOrDefault(static result => result.Result == OnlineJoinResult.Full)
-                ?? results.FirstOrDefault(static result => result.Failure != null)
+            return full
+                ?? failure
                 ?? OnlineSetupJoinProbeResult.NotFound();
         }
 
@@ -471,7 +477,7 @@ namespace Monopoly5D
         {
             try
             {
-                using CancellationTokenSource joinCts = new(OnlineRunningGameProbeTimeout);
+                using CancellationTokenSource joinCts = new(OnlineSetupJoinTimeout);
                 (SignalROnlineLobbyClient client, OnlineLobbySnapshot snapshot) =
                     await SignalROnlineLobbyClient.JoinAsync(serverUrl, roomCode, clientId, joinCts.Token);
                 return OnlineSetupJoinProbeResult.Joined(client, snapshot);
@@ -484,8 +490,7 @@ namespace Monopoly5D
                 }
 
                 if (IsRoomNotFoundException(ex)
-                    || IsSetupHostUnavailableException(ex)
-                    || IsOnlineProbeTimeoutException(ex))
+                    || IsSetupHostUnavailableException(ex))
                 {
                     return OnlineSetupJoinProbeResult.NotFound();
                 }

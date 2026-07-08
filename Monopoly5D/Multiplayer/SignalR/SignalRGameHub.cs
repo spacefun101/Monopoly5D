@@ -253,7 +253,7 @@ namespace Monopoly5D
                 LobbyRooms[roomCode] = snapshotJson;
                 LobbyConnections[Context.ConnectionId] = new LobbyConnectionInfo(roomCode, clientId);
                 await Groups.AddToGroupAsync(Context.ConnectionId, GetLobbyGroup(roomCode));
-                await Clients.Group(GetLobbyGroup(roomCode)).SendAsync("ReceiveLobbySnapshot", snapshotJson);
+                await Clients.OthersInGroup(GetLobbyGroup(roomCode)).SendAsync("ReceiveLobbySnapshot", snapshotJson);
                 return snapshotJson;
             }
 
@@ -273,7 +273,7 @@ namespace Monopoly5D
             LobbyConnections[Context.ConnectionId] = new LobbyConnectionInfo(roomCode, clientId);
 
             await Groups.AddToGroupAsync(Context.ConnectionId, GetLobbyGroup(roomCode));
-            await Clients.Group(GetLobbyGroup(roomCode)).SendAsync("ReceiveLobbySnapshot", snapshotJson);
+            await Clients.OthersInGroup(GetLobbyGroup(roomCode)).SendAsync("ReceiveLobbySnapshot", snapshotJson);
             return snapshotJson;
         }
 
