@@ -11,10 +11,11 @@ namespace Monopoly5D
 {
     internal sealed class MultiplayerSessionCoordinator : IAsyncDisposable
     {
-        private const int SnapshotThrottleMilliseconds = 350;
+        private const int SnapshotThrottleMilliseconds = 110;
+        private const int SnapshotMaximumCoalesceMilliseconds = 220;
         private const int CursorThrottleMilliseconds = 33;
-        private const int SnapshotDeferralRetryMilliseconds = 50;
-        private const int GuestSnapshotCoalesceMilliseconds = 40;
+        private const int SnapshotDeferralRetryMilliseconds = 25;
+        private const int GuestSnapshotCoalesceMilliseconds = 16;
         private const int HeartbeatIntervalMilliseconds = 2000;
         private static readonly TimeSpan HostHeartbeatTimeout = TimeSpan.FromSeconds(8);
 
@@ -29,6 +30,7 @@ namespace Monopoly5D
         private readonly object _snapshotSync = new();
         private CancellationTokenSource? _snapshotThrottleCts;
         private CancellationTokenSource? _guestSnapshotPreparationCts;
+        private DateTime _snapshotThrottleStartedUtc = DateTime.MinValue;
         private long _snapshotVersion;
         private long _lastAppliedSnapshotVersion;
         private long _commandSequence;
@@ -186,6 +188,7 @@ namespace Monopoly5D
                 _snapshotThrottleCts?.Cancel();
                 _snapshotThrottleCts?.Dispose();
                 _snapshotThrottleCts = null;
+                _snapshotThrottleStartedUtc = DateTime.MinValue;
                 _guestSnapshotPreparationCts?.Cancel();
                 _guestSnapshotPreparationCts?.Dispose();
                 _guestSnapshotPreparationCts = null;
@@ -764,10 +767,24 @@ namespace Monopoly5D
             }
 
             CancellationTokenSource cts = new();
+            int delayMilliseconds;
             lock (_snapshotSync)
             {
+                DateTime now = DateTime.UtcNow;
+                if (_snapshotThrottleCts == null)
+                {
+                    _snapshotThrottleStartedUtc = now;
+                }
+
                 _snapshotThrottleCts?.Cancel();
                 _snapshotThrottleCts = cts;
+                double elapsedMilliseconds = _snapshotThrottleStartedUtc == DateTime.MinValue
+                    ? 0.0
+                    : (now - _snapshotThrottleStartedUtc).TotalMilliseconds;
+                double remainingCoalesceMilliseconds = SnapshotMaximumCoalesceMilliseconds - elapsedMilliseconds;
+                delayMilliseconds = (int)Math.Max(
+                    0.0,
+                    Math.Min(SnapshotThrottleMilliseconds, remainingCoalesceMilliseconds));
             }
 
             CancellationToken token = cts.Token;
@@ -775,7 +792,11 @@ namespace Monopoly5D
             {
                 try
                 {
-                    await Task.Delay(SnapshotThrottleMilliseconds, token);
+                    if (delayMilliseconds > 0)
+                    {
+                        await Task.Delay(delayMilliseconds, token);
+                    }
+
                     await BroadcastSnapshotAsync(token);
                 }
                 catch (OperationCanceledException)
@@ -788,6 +809,7 @@ namespace Monopoly5D
                         if (ReferenceEquals(_snapshotThrottleCts, cts))
                         {
                             _snapshotThrottleCts = null;
+                            _snapshotThrottleStartedUtc = DateTime.MinValue;
                         }
                     }
 

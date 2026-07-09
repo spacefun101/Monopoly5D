@@ -908,6 +908,7 @@ namespace Monopoly5D
                 _lastWheelCenter = new Point(Overlay.ActualWidth / 2, Overlay.ActualHeight / 2);
                 UpdateViewportCulling();
                 ApplyHitTestMode();
+                _session.Renderer?.RefreshHudVisibility();
                 PrewarmInteractionCache();
                 progress.Report(1.0);
                 HideLoadingScreen();

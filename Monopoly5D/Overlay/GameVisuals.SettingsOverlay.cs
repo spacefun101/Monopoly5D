@@ -752,7 +752,7 @@ namespace Monopoly5D
             {
                 Width = 38.0,
                 Height = 38.0,
-                Fill = entry.ColorIndex < PlayerColors.Length ? PlayerColors[entry.ColorIndex][1] : BankruptcyGray[1],
+                Fill = GetPlayerPaletteBrushes(entry.ColorIndex)[1],
                 Stroke = LogoWhite[1],
                 StrokeThickness = 2.0,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -802,6 +802,22 @@ namespace Monopoly5D
             Grid.SetColumn(deleteVisual, 3);
             row.Children.Add(deleteVisual);
             return row;
+        }
+
+        private Brush[] GetPlayerPaletteBrushes(byte colorIndex)
+        {
+            return colorIndex switch
+            {
+                0 => PlayerRed,
+                1 => PlayerOrange,
+                2 => PlayerYellow,
+                3 => PlayerGreen,
+                4 => PlayerCyan,
+                5 => PlayerBlue,
+                6 => PlayerPurple,
+                7 => PlayerMagenta,
+                _ => BankruptcyGray
+            };
         }
 
         private static string GetManagePlayerStatus(OnlinePlayerManagementEntry entry)

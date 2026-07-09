@@ -20,7 +20,7 @@ namespace Monopoly5D
 
         private const int ManualRollDiceCount = 2;
         private const double AutorollOverlayPollMs = 100.0;
-        private const double AutorollRemoteResponseGraceMs = 2000.0;
+        private const double AutorollRemoteResponseGraceMs = 700.0;
         private const double RemoteChoiceFollowUpHudSuppressMs = 650.0;
         private const string CommandAdvanceTurn = MultiplayerCommandTypes.AdvanceTurn;
         private const string CommandRollToken = MultiplayerCommandTypes.RollToken;
