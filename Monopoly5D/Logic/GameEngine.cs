@@ -776,13 +776,9 @@ namespace Monopoly5D
                 return;
             }
 
-            // Check for passing Go
-            int loops = Math.Abs((token.Position + distance) / State.BoardSize);
-            if (token.Position + distance < 0 && (token.Position + distance) % State.BoardSize != 0)
-            {
-                loops++;
-            }
-            token.GetBoard()?.ChangeMoney(token.PlayerId, 200 * loops);
+            // Check for passing Start.
+            int loops = CountStartSpacePasses(token.Position, distance);
+            token.GetBoard()?.ChangeMoney(token.PlayerId, GetPassStartMoneyAmount() * loops);
 
             // Move the token
             int destination = (token.Position + distance) % State.BoardSize;
@@ -791,7 +787,7 @@ namespace Monopoly5D
                 destination += State.BoardSize;
             }
 
-            void CompleteAdvance()
+            void CompleteAdvanceCore()
             {
                 token.MoveTo((byte)destination);
                 if (resolveLanding)
@@ -802,18 +798,19 @@ namespace Monopoly5D
                 afterAdvance?.Invoke();
             }
 
+            Action completeAdvance = RegisterPendingEffectCallback(CompleteAdvanceCore);
             if (distance != 0
                 && TokenAdvanceAnimationHandler?.Invoke(
                     token,
                     distance,
                     ResolveTokenAdvanceSpeed(tokenAdvanceSpeedPixelsPerSecond),
                     animateTokenAdvance,
-                    CompleteAdvance) == true)
+                    completeAdvance) == true)
             {
                 return;
             }
 
-            CompleteAdvance();
+            completeAdvance();
         }
 
         private static double ResolveTokenAdvanceSpeed(double speedPixelsPerSecond)
@@ -1047,7 +1044,54 @@ namespace Monopoly5D
         {
             return allowCarryPossessions
                 && CanRequestTravelCarry(token, source, destination)
-                && TravelCarryUiRequestHandler?.Invoke(token, source, destination, onConfirmed) == true;
+                && TryRequestTravelCarryCore(token, source, destination, onConfirmed);
+        }
+
+        private bool TryRequestTravelCarryCore(
+            Token token,
+            Board source,
+            Board destination,
+            Action<TravelCarrySelection> onConfirmed)
+        {
+            if (TravelCarryUiRequestHandler == null)
+            {
+                return false;
+            }
+
+            Action<TravelCarrySelection> callback = onConfirmed;
+            EffectResolutionFrame? frame = null;
+            bool completed = false;
+            if (_effectResolutionFrames.Count > 0)
+            {
+                frame = _effectResolutionFrames.Peek();
+                frame.PendingOperations++;
+                callback = selection =>
+                {
+                    try
+                    {
+                        onConfirmed(selection);
+                    }
+                    finally
+                    {
+                        if (!completed)
+                        {
+                            completed = true;
+                            frame.PendingOperations--;
+                            TryCompleteEffectResolution(frame);
+                        }
+                    }
+                };
+            }
+
+            bool handled = TravelCarryUiRequestHandler.Invoke(token, source, destination, callback);
+            if (!handled && frame != null && !completed)
+            {
+                completed = true;
+                frame.PendingOperations--;
+                TryCompleteEffectResolution(frame);
+            }
+
+            return handled;
         }
 
         private bool CanRequestTravelCarry(Token token, Board source, Board destination)
@@ -1497,8 +1541,27 @@ namespace Monopoly5D
                 ResolveEffectAndThen(() => drawnCard.ApplyEffect(token), afterResolved);
             }
 
-            if (CardDrawUiRequestHandler?.Invoke(token, drawnCard, ResolveDrawnCard) == true)
+            if (CardDrawUiRequestHandler != null)
             {
+                bool previewResolved = false;
+                void ResolveDrawnCardAfterPreviewCore()
+                {
+                    if (previewResolved)
+                    {
+                        return;
+                    }
+
+                    previewResolved = true;
+                    ResolveDrawnCard();
+                }
+
+                Action resolveDrawnCardAfterPreview = RegisterPendingEffectCallback(ResolveDrawnCardAfterPreviewCore);
+                if (CardDrawUiRequestHandler.Invoke(token, drawnCard, resolveDrawnCardAfterPreview))
+                {
+                    return;
+                }
+
+                resolveDrawnCardAfterPreview();
                 return;
             }
 

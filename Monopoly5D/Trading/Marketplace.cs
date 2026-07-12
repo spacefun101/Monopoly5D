@@ -48,12 +48,14 @@ namespace Monopoly5D.Trading
                 return;
             }
 
+            RemoveMatchingDraftsInGroup(proposal);
             AddProposal(proposal);
         }
 
         public void ProposeDraft(TradeProposal proposal, byte proposingPlayer)
         {
             TradeProposal? replacedProposal = FindCurrentProposalInGroup(proposal.TradeGroupId, proposal);
+            RemoveMatchingDraftsInGroup(proposal);
             proposal.SetDraft(false);
             proposal.ClearAcceptedPlayers();
             proposal.CheckValid();
@@ -137,6 +139,21 @@ namespace Monopoly5D.Trading
             }
 
             return null;
+        }
+
+        private void RemoveMatchingDraftsInGroup(TradeProposal proposal)
+        {
+            foreach (TradeProposal existingProposal in Proposals.ToArray())
+            {
+                if (existingProposal.IsDraft
+                    && !ReferenceEquals(existingProposal, proposal)
+                    && existingProposal.TradeGroupId == proposal.TradeGroupId
+                    && existingProposal.OfferingPlayer == proposal.OfferingPlayer
+                    && existingProposal.ReceivingPlayer == proposal.ReceivingPlayer)
+                {
+                    RemoveProposal(existingProposal);
+                }
+            }
         }
 
         internal TradeProposal? FindProposal(Guid tradeGroupId)

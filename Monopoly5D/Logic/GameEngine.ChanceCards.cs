@@ -1379,7 +1379,7 @@ namespace Monopoly5D
             }
 
             Action<Board> selected = RegisterPendingEffectCallback(onSelected);
-            if (selectableBoards.Count == 1 || BoardChoiceUiRequestHandler?.Invoke(token, selectableBoards, title, selected) != true)
+            if (BoardChoiceUiRequestHandler?.Invoke(token, selectableBoards, title, selected) != true)
             {
                 selected(selectableBoards[0]);
             }
@@ -1393,7 +1393,7 @@ namespace Monopoly5D
             }
 
             Action<byte> selected = RegisterPendingEffectCallback(onSelected);
-            if (spaces.Count == 1 || PropertyChoiceUiRequestHandler?.Invoke(token, board, spaces, title, selected) != true)
+            if (PropertyChoiceUiRequestHandler?.Invoke(token, board, spaces, title, selected) != true)
             {
                 selected(spaces[0]);
             }
@@ -1413,7 +1413,7 @@ namespace Monopoly5D
             }
 
             Action<Token> selected = RegisterPendingEffectCallback(onSelected);
-            if (selectableTokens.Count == 1 || TokenChoiceUiRequestHandler?.Invoke(token, board, selectableTokens, title, selected) != true)
+            if (TokenChoiceUiRequestHandler?.Invoke(token, board, selectableTokens, title, selected) != true)
             {
                 selected(selectableTokens[0]);
             }
@@ -1427,7 +1427,7 @@ namespace Monopoly5D
             }
 
             Action<byte> selected = RegisterPendingEffectCallback(onSelected);
-            if (players.Count == 1 || PlayerChoiceUiRequestHandler?.Invoke(token, board, players, title, selected) != true)
+            if (PlayerChoiceUiRequestHandler?.Invoke(token, board, players, title, selected) != true)
             {
                 selected(players[0]);
             }
@@ -1441,7 +1441,7 @@ namespace Monopoly5D
             }
 
             Action<Card> selected = RegisterPendingEffectCallback(onSelected);
-            if (cards.Count == 1 || CardChoiceUiRequestHandler?.Invoke(token, board, cards, title, selected) != true)
+            if (CardChoiceUiRequestHandler?.Invoke(token, board, cards, title, selected) != true)
             {
                 selected(cards[0]);
             }

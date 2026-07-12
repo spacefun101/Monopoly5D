@@ -110,6 +110,8 @@ namespace Monopoly5D
                 {
                     jailCount++;
                 }
+
+                ValidateSpaceValues(i, Spaces[i]);
             }
 
             if (goCount != 1)
@@ -137,6 +139,60 @@ namespace Monopoly5D
                     }
                 }
             }
+        }
+
+        private void ValidateSpaceValues(int index, SpaceDefinition space)
+        {
+            int requiredValueCount = GetRequiredSpaceValueCount(index, space);
+            if (space.Values.Count < requiredValueCount)
+            {
+                throw new InvalidOperationException(
+                    $"Space '{space.Name}' at index {index} requires at least {requiredValueCount} values for {space.EffectKind} gameplay.");
+            }
+        }
+
+        private int GetRequiredSpaceValueCount(int index, SpaceDefinition space)
+        {
+            return space.EffectKind switch
+            {
+                SpaceEffectKind.Go => 2,
+                SpaceEffectKind.Jail => 3,
+                SpaceEffectKind.Property when IsStreetCategory(space.Category) => 10,
+                SpaceEffectKind.Property when space.Category == SpaceCategory.Railroad => GetRequiredSharedPropertyValueCount(index, space),
+                SpaceEffectKind.Utility when space.Category is SpaceCategory.ElectricCompany or SpaceCategory.WaterWorks => GetRequiredSharedPropertyValueCount(index, space),
+                _ => 0
+            };
+        }
+
+        private int GetRequiredSharedPropertyValueCount(int index, SpaceDefinition space)
+        {
+            int blockSize = GetLargestBlockSizeContaining(index);
+            if (blockSize <= 0)
+            {
+                throw new InvalidOperationException(
+                    $"Shared property '{space.Name}' at index {index} must belong to a property block.");
+            }
+
+            return 2 + blockSize;
+        }
+
+        private int GetLargestBlockSizeContaining(int spaceIndex)
+        {
+            int largestBlockSize = 0;
+            foreach (IReadOnlyList<byte> block in Blocks)
+            {
+                if (block.Contains((byte)spaceIndex))
+                {
+                    largestBlockSize = Math.Max(largestBlockSize, block.Count);
+                }
+            }
+
+            return largestBlockSize;
+        }
+
+        private static bool IsStreetCategory(SpaceCategory category)
+        {
+            return category <= SpaceCategory.DarkBlueStreet;
         }
     }
 }

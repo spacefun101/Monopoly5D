@@ -71,16 +71,20 @@ namespace Monopoly5D
             Directory.CreateDirectory(SaveDirectory);
             SaveSlotInfo existingSlot = GetSlot(slotNumber);
             DateTime now = DateTime.UtcNow;
+            string normalizedGameMode = string.IsNullOrWhiteSpace(gameMode)
+                ? SaveGameMetadata.LocalGameMode
+                : gameMode.Trim();
+            bool onlineMode = string.Equals(normalizedGameMode, SaveGameMetadata.OnlineGameMode, StringComparison.OrdinalIgnoreCase);
             SaveGameMetadata metadata = new()
             {
                 SaveName = string.IsNullOrWhiteSpace(saveName) ? $"Save Slot {slotNumber}" : saveName.Trim(),
-                GameMode = string.IsNullOrWhiteSpace(gameMode) ? SaveGameMetadata.LocalGameMode : gameMode.Trim(),
+                GameMode = normalizedGameMode,
                 CreatedUtc = existingSlot.Metadata?.CreatedUtc ?? now,
                 UpdatedUtc = now,
                 TimePlayedSeconds = Math.Max(0.0, timePlayedSeconds),
                 PlayerColors = [.. playerColors],
                 PlayerNames = [.. playerNames],
-                OnlineSessionId = onlineSessionId,
+                OnlineSessionId = onlineMode ? string.Empty : onlineSessionId,
                 OnlineHostClientId = onlineHostClientId,
                 OnlinePlayerClientIds = onlinePlayerClientIds == null ? [] : [.. onlinePlayerClientIds]
             };

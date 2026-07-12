@@ -39,7 +39,31 @@ namespace Monopoly5D
             }
 
             string json = JsonSerializer.Serialize(snapshot, SerializerOptions);
-            File.WriteAllText(path, json);
+            WriteTextAtomically(path, json);
+        }
+
+        private static void WriteTextAtomically(string path, string contents)
+        {
+            string tempPath = $"{path}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                File.WriteAllText(tempPath, contents);
+                if (File.Exists(path))
+                {
+                    File.Replace(tempPath, path, destinationBackupFileName: null);
+                }
+                else
+                {
+                    File.Move(tempPath, path);
+                }
+            }
+            finally
+            {
+                if (File.Exists(tempPath))
+                {
+                    File.Delete(tempPath);
+                }
+            }
         }
 
         public static GameSession Load(string path, IProgress<double>? progress = null)

@@ -427,23 +427,12 @@ namespace Monopoly5D
             if (metadata == null
                 || !string.Equals(metadata.GameMode, SaveGameMetadata.OnlineGameMode, StringComparison.OrdinalIgnoreCase))
             {
-                _currentOnlineSessionId = string.Empty;
-                _currentOnlineJoinCode = string.Empty;
-                _currentOnlineHostClientId = string.Empty;
-                _currentOnlinePlayerClientIds = [];
+                ClearCurrentOnlineSessionCodes();
                 return;
             }
 
             string localClientId = AppSettingsStore.GetOnlineClientId();
-            _currentOnlineSessionId = NormalizeMultiplayerRoomCode(
-                string.IsNullOrWhiteSpace(metadata.OnlineSessionId)
-                    ? metadata.SaveName
-                    : metadata.OnlineSessionId);
-            if (string.IsNullOrWhiteSpace(_currentOnlineSessionId) || string.Equals(_currentOnlineSessionId, "DEFAULT", StringComparison.OrdinalIgnoreCase))
-            {
-                _currentOnlineSessionId = NormalizeMultiplayerRoomCode(Guid.NewGuid().ToString("N"));
-            }
-            _currentOnlineJoinCode = _currentOnlineSessionId;
+            AssignFreshOnlineSessionCode();
 
             _currentOnlineHostClientId = string.IsNullOrWhiteSpace(metadata.OnlineHostClientId)
                 ? localClientId
@@ -464,6 +453,39 @@ namespace Monopoly5D
             {
                 _currentOnlinePlayerClientIds[0] = _currentOnlineHostClientId;
             }
+        }
+
+        private void ClearCurrentOnlineSessionCodes()
+        {
+            _currentOnlineSessionId = string.Empty;
+            _currentOnlineJoinCode = string.Empty;
+            _currentOnlineHostClientId = string.Empty;
+            _currentOnlinePlayerClientIds = [];
+        }
+
+        private void AssignFreshOnlineSessionCode()
+        {
+            string code = NormalizeMultiplayerRoomCode(OnlineLobbyService.GenerateUnusedRoomCode());
+            _currentOnlineSessionId = code;
+            _currentOnlineJoinCode = code;
+        }
+
+        private async Task AssignFreshOnlineSessionCodeAsync(string serverUrl)
+        {
+            for (int attempt = 0; attempt < 20; ++attempt)
+            {
+                string code = NormalizeMultiplayerRoomCode(OnlineLobbyService.GenerateUnusedRoomCode());
+                OnlineRunningGameProbeResult result = await ProbeOnlineRunningGameByCodeAsync(serverUrl, code);
+                if (result.Result == OnlineJoinResult.NotFound
+                    || result.Result == OnlineJoinResult.ConnectionFailed)
+                {
+                    _currentOnlineSessionId = code;
+                    _currentOnlineJoinCode = code;
+                    return;
+                }
+            }
+
+            AssignFreshOnlineSessionCode();
         }
 
         private void ShowSaveLoadSlotMenu(bool isSaveMode)
@@ -1343,6 +1365,7 @@ namespace Monopoly5D
             }
 
             double elapsedSeconds = GetCurrentGameElapsedSeconds();
+            bool onlineMode = string.Equals(_currentSaveMode, SaveGameMetadata.OnlineGameMode, StringComparison.OrdinalIgnoreCase);
             SaveSlotService.SaveToSlot(
                 _session,
                 slotNumber,
@@ -1351,7 +1374,7 @@ namespace Monopoly5D
                 GetActivePlayerNames(),
                 elapsedSeconds,
                 _currentSaveMode,
-                _currentOnlineSessionId,
+                onlineMode ? string.Empty : _currentOnlineSessionId,
                 _currentOnlineHostClientId,
                 _currentOnlinePlayerClientIds);
 

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 
 namespace Monopoly5D
@@ -18,6 +19,8 @@ namespace Monopoly5D
         private readonly string _clientId;
         private HubConnection? _connection;
         private static readonly TimeSpan DisconnectTimeout = TimeSpan.FromSeconds(2);
+        private const int RoomCodePublishRetryCount = 8;
+        private const string RoomCodeCollisionMessage = "That online room code is already in use.";
 
         private SignalROnlineLobbyClient(string serverUrl, string roomCode, string clientId)
         {
@@ -42,14 +45,36 @@ namespace Monopoly5D
             CancellationToken cancellationToken = default)
         {
             SignalROnlineLobbyClient client = new(serverUrl, snapshot.RoomCode, clientId);
-            await client.StartConnectionAsync(cancellationToken).ConfigureAwait(false);
-            await client.Connection.InvokeAsync(
-                "RegisterLobbyRoom",
-                snapshot.RoomCode,
-                clientId,
-                SerializeSnapshot(snapshot),
-                cancellationToken).ConfigureAwait(false);
-            return client;
+            try
+            {
+                await client.StartConnectionAsync(cancellationToken).ConfigureAwait(false);
+                HashSet<string> attemptedCodes = [snapshot.RoomCode];
+                for (int attempt = 0; ; attempt++)
+                {
+                    try
+                    {
+                        await client.Connection.InvokeAsync(
+                            "RegisterLobbyRoom",
+                            snapshot.RoomCode,
+                            clientId,
+                            SerializeSnapshot(snapshot),
+                            cancellationToken).ConfigureAwait(false);
+                        client.RoomCode = snapshot.RoomCode;
+                        break;
+                    }
+                    catch (HubException ex) when (IsRoomCodeCollision(ex) && attempt < RoomCodePublishRetryCount)
+                    {
+                        snapshot.RoomCode = GenerateRetryRoomCode(attemptedCodes);
+                    }
+                }
+
+                return client;
+            }
+            catch
+            {
+                await client.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
         }
 
         public static async Task<(SignalROnlineLobbyClient Client, OnlineLobbySnapshot Snapshot)> JoinAsync(
@@ -172,13 +197,25 @@ namespace Monopoly5D
 
         public async Task ChangeRoomCodeAsync(OnlineLobbySnapshot snapshot, string oldRoomCode, CancellationToken cancellationToken = default)
         {
-            await Connection.InvokeAsync(
-                "ChangeLobbyRoomCode",
-                oldRoomCode,
-                snapshot.RoomCode,
-                SerializeSnapshot(snapshot),
-                cancellationToken).ConfigureAwait(false);
-            RoomCode = snapshot.RoomCode;
+            HashSet<string> attemptedCodes = [oldRoomCode, snapshot.RoomCode];
+            for (int attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    await Connection.InvokeAsync(
+                        "ChangeLobbyRoomCode",
+                        oldRoomCode,
+                        snapshot.RoomCode,
+                        SerializeSnapshot(snapshot),
+                        cancellationToken).ConfigureAwait(false);
+                    RoomCode = snapshot.RoomCode;
+                    break;
+                }
+                catch (HubException ex) when (IsRoomCodeCollision(ex) && attempt < RoomCodePublishRetryCount)
+                {
+                    snapshot.RoomCode = GenerateRetryRoomCode(attemptedCodes);
+                }
+            }
         }
 
         public Task StartGameAsync(OnlineLobbySnapshot snapshot, CancellationToken cancellationToken = default)
@@ -238,13 +275,13 @@ namespace Monopoly5D
                 .WithAutomaticReconnect()
                 .Build();
 
-            connection.On<string>("ReceiveLobbySnapshot", snapshotJson =>
+            connection.On<string>("ReceiveLobbySnapshot", async snapshotJson =>
             {
                 OnlineLobbySnapshot snapshot = DeserializeSnapshot(snapshotJson);
                 if (!string.Equals(snapshot.RoomCode, RoomCode, StringComparison.OrdinalIgnoreCase))
                 {
                     RoomCode = snapshot.RoomCode;
-                    _ = RejoinRenamedRoomAsync(snapshot.RoomCode);
+                    await RejoinRenamedRoomAsync(snapshot.RoomCode).ConfigureAwait(false);
                 }
 
                 SnapshotReceived?.Invoke(snapshot);
@@ -281,6 +318,25 @@ namespace Monopoly5D
         {
             return JsonSerializer.Deserialize<OnlineLobbySnapshot>(snapshotJson, SerializerOptions)
                 ?? throw new InvalidOperationException("Invalid lobby snapshot.");
+        }
+
+        private static bool IsRoomCodeCollision(Exception exception)
+        {
+            return exception.Message.Contains(RoomCodeCollisionMessage, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string GenerateRetryRoomCode(HashSet<string> attemptedCodes)
+        {
+            for (int attempt = 0; attempt < 128; attempt++)
+            {
+                string roomCode = OnlineLobbyService.GenerateUnusedRoomCode();
+                if (attemptedCodes.Add(roomCode))
+                {
+                    return roomCode;
+                }
+            }
+
+            throw new InvalidOperationException("Unable to generate an unused online room code.");
         }
     }
 }

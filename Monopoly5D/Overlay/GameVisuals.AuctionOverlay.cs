@@ -261,9 +261,9 @@ namespace Monopoly5D
 
                 RefreshAll();
 
-                if (_participants.Count <= 1)
+                if (_participants.Count == 0)
                 {
-                    EndAuction(_participants[0], settle: true);
+                    EndAuction(null, settle: false);
                     return;
                 }
 
@@ -1001,7 +1001,28 @@ namespace Monopoly5D
 
                 if (activeCount == 1)
                 {
-                    EndAuction(GetOnlyActiveParticipant(), settle: true);
+                    if (_currentWinner.HasValue && _currentBid > 0)
+                    {
+                        EndAuction(_currentWinner.Value, settle: true);
+                        return;
+                    }
+
+                    byte? onlyActiveParticipant = GetOnlyActiveParticipant();
+                    if (!onlyActiveParticipant.HasValue)
+                    {
+                        EndAuction(null, settle: false);
+                        return;
+                    }
+
+                    int onlyActiveIndex = _participants.IndexOf(onlyActiveParticipant.Value);
+                    if (onlyActiveIndex < 0)
+                    {
+                        EndAuction(null, settle: false);
+                        return;
+                    }
+
+                    _currentIndex = onlyActiveIndex;
+                    BeginCurrentTurn();
                     return;
                 }
 

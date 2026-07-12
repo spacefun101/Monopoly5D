@@ -42,7 +42,13 @@ namespace Monopoly5D
             PropertyNameCaseInsensitive = true
         };
 
-        private sealed record PendingRemoteChoice(byte PlayerId, Action<MultiplayerChoiceResponsePayload> OnResponse);
+        private sealed record PendingRemoteChoice(byte PlayerId, Action<MultiplayerChoiceResponsePayload> OnResponse, Action OnFailure);
+
+        private readonly record struct RemotePropertyLandingPrompt(
+            int Dimension,
+            int Month,
+            byte PlayerId,
+            byte SpaceIndex);
 
         private readonly GameSession _session;
         private readonly GameEngine _engine;
@@ -51,6 +57,7 @@ namespace Monopoly5D
         private readonly Dictionary<Guid, PendingRemoteChoice> _pendingRemoteChoices = [];
         private readonly Dictionary<MultiplayerTokenReference, IDisposable> _remoteDrawnCardPreviews = [];
         private readonly Dictionary<MultiplayerTokenReference, MultiplayerCardReference> _pendingRemoteDrawnCardPreviews = [];
+        private readonly HashSet<RemotePropertyLandingPrompt> _remotePropertyLandingPrompts = [];
         private readonly HashSet<MultiplayerTokenReference> _locallyBailedTokens = [];
 
         private List<MultiplayerTokenReference>? _autorollSnapshot;
@@ -144,6 +151,7 @@ namespace Monopoly5D
             _session.MultiplayerCommandReceived -= HandleMultiplayerCommandReceived;
             _session.MultiplayerSnapshotMetadataReceived -= HandleMultiplayerSnapshotMetadataReceived;
             _pendingRemoteChoices.Clear();
+            _remotePropertyLandingPrompts.Clear();
             ClearRemoteDrawnCardPreviews();
 
             ResetAutorollState(clearPromptOverlay: false);
@@ -265,6 +273,7 @@ namespace Monopoly5D
                 return;
             }
 
+            ClearRemotePropertyLandingPrompts(_engine.State.PlayerTurn);
             _engine.AdvanceTurn();
         }
 
@@ -426,6 +435,11 @@ namespace Monopoly5D
                 bool canBuy = isStreet
                     ? _engine.CanBuyStreet(board, token.PlayerId, spaceIndex)
                     : _engine.CanBuySharedProperty(board, token.PlayerId, spaceIndex);
+                _remotePropertyLandingPrompts.Add(new RemotePropertyLandingPrompt(
+                    board.Dimension,
+                    board.Month,
+                    token.PlayerId,
+                    spaceIndex));
                 _ = _session.SendMultiplayerCommandAsync(
                     MultiplayerCommandTypes.PropertyLandingRequest,
                     JsonSerializer.Serialize(
@@ -1295,24 +1309,97 @@ namespace Monopoly5D
             return true;
         }
 
-        private void RemovePlayedRollCardsFromAuthoritativeBoard(
+        private bool TryResolveAuthoritativeRollTotal(
             Board? board,
             byte playerId,
-            IReadOnlyList<MultiplayerCardReference>? playedCards)
+            IReadOnlyList<int> dice,
+            IReadOnlyList<MultiplayerCardReference>? playedCards,
+            int baseDiceCount,
+            int? suppliedTotal,
+            out int total)
         {
-            if (board == null || playedCards == null || playerId >= board.Cards.Length)
+            total = 0;
+            if (dice.Count == 0 || dice.Any(static face => face is < 1 or > 6))
             {
-                return;
+                return false;
             }
 
-            foreach (MultiplayerCardReference reference in playedCards)
+            IReadOnlyList<MultiplayerCardReference> references = playedCards ?? Array.Empty<MultiplayerCardReference>();
+            List<Card> matchedCards = [];
+            int expectedDiceCount = Math.Max(1, baseDiceCount);
+            if (references.Count > 0)
             {
-                Card? card = board.Cards[playerId].FirstOrDefault(candidate => MatchesCardReference(candidate, reference));
-                if (card != null)
+                if (board == null || playerId >= board.Cards.Length)
                 {
-                    TryRemoveHeldCard(board, playerId, card);
+                    return false;
+                }
+
+                foreach (MultiplayerCardReference reference in references)
+                {
+                    Card? card = board.Cards[playerId].FirstOrDefault(candidate =>
+                        !matchedCards.Contains(candidate)
+                        && MatchesCardReference(candidate, reference));
+                    if (card == null || !IsRollModifierCard(card))
+                    {
+                        return false;
+                    }
+
+                    if (card.VisualKind == CardVisualKind.ObjectVaporizer && expectedDiceCount <= 1)
+                    {
+                        return false;
+                    }
+
+                    expectedDiceCount = ApplyRollCardDiceCount(card, expectedDiceCount);
+                    matchedCards.Add(card);
                 }
             }
+
+            if (dice.Count != expectedDiceCount)
+            {
+                return false;
+            }
+
+            total = dice.Sum();
+            foreach (Card card in matchedCards)
+            {
+                total = ApplyRollCardTotal(card, total);
+            }
+
+            if (suppliedTotal.HasValue && suppliedTotal.Value != total)
+            {
+                return false;
+            }
+
+            foreach (Card card in matchedCards)
+            {
+                TryRemoveHeldCard(board!, playerId, card);
+            }
+
+            return true;
+        }
+
+        private static int ApplyRollCardDiceCount(Card card, int diceCount)
+        {
+            return card.VisualKind switch
+            {
+                CardVisualKind.ObjectVaporizer => Math.Max(1, diceCount - 1),
+                CardVisualKind.RasBlessing => diceCount + 1,
+                _ => diceCount
+            };
+        }
+
+        private static int ApplyRollCardTotal(Card card, int total)
+        {
+            return card.VisualKind switch
+            {
+                CardVisualKind.QuantumRigging => 7,
+                CardVisualKind.HyperspaceEngine => total * 2,
+                CardVisualKind.RomanChariot => total + 3,
+                CardVisualKind.TarPit => total - 3,
+                CardVisualKind.AntimatterDice => -total,
+                CardVisualKind.ReturnToMonkey => 0,
+                _ => total
+            };
         }
 
         private static bool IsRollModifierCard(Card card)
@@ -1604,12 +1691,6 @@ namespace Monopoly5D
                 return;
             }
 
-            if (tokens.Count == 1)
-            {
-                onSelected(tokens[0]);
-                return;
-            }
-
             if (TryGetChoiceActorToken(board, playerId, out Token? actorToken) && actorToken != null)
             {
                 HandleTokenChoiceRequested(actorToken, board, tokens, title, onSelected);
@@ -1893,7 +1974,8 @@ namespace Monopoly5D
                     0,
                     0,
                     null),
-                _ => onResolved());
+                _ => onResolved(),
+                onResolved);
         }
 
         private bool TryRequestRemoteIntegerChoice(
@@ -1962,8 +2044,26 @@ namespace Monopoly5D
                         return;
                     }
 
-                    RemovePlayedRollCardsFromAuthoritativeBoard(token.GetBoard(), token.PlayerId, response.Cards);
-                    onRolled(response.Value, dice, []);
+                    if (!TryResolveAuthoritativeRollTotal(
+                        token.GetBoard(),
+                        token.PlayerId,
+                        dice,
+                        response.Cards,
+                        Math.Max(1, diceCount),
+                        response.Value,
+                        out int total))
+                    {
+                        (int fallbackTotal, int[] fallbackDice) = _engine.RollDice(Math.Max(1, diceCount), []);
+                        onRolled(fallbackTotal, fallbackDice, []);
+                        return;
+                    }
+
+                    onRolled(total, dice, []);
+                },
+                () =>
+                {
+                    (int fallbackTotal, int[] fallbackDice) = _engine.RollDice(Math.Max(1, diceCount), []);
+                    onRolled(fallbackTotal, fallbackDice, []);
                 });
         }
 
@@ -1987,20 +2087,22 @@ namespace Monopoly5D
                     0,
                     0,
                     null),
-                response => onConfirmed(new TravelCarrySelection(response.Money, response.CardIndices)));
+                response => onConfirmed(new TravelCarrySelection(response.Money, response.CardIndices)),
+                () => onConfirmed(new TravelCarrySelection(0, [])));
         }
 
         private bool TrySendRemoteChoiceRequest(
             Token token,
             MultiplayerChoiceRequestPayload request,
-            Action<MultiplayerChoiceResponsePayload> onResponse)
+            Action<MultiplayerChoiceResponsePayload> onResponse,
+            Action? onFailure = null)
         {
             if (!_renderer.IsMultiplayerHost || _renderer.CanControlPlayer(token.PlayerId))
             {
                 return false;
             }
 
-            _pendingRemoteChoices[request.RequestId] = new PendingRemoteChoice(token.PlayerId, onResponse);
+            _pendingRemoteChoices[request.RequestId] = new PendingRemoteChoice(token.PlayerId, onResponse, onFailure ?? (() => { }));
             _ = _session.SendMultiplayerCommandAsync(
                 MultiplayerCommandTypes.ChoiceRequest,
                 JsonSerializer.Serialize(request, MultiplayerCommandJsonOptions));
@@ -2040,6 +2142,12 @@ namespace Monopoly5D
                     ShowRemoteCardPreview(request);
                     break;
                 case MultiplayerChoiceKind.Integer:
+                    if (request.Max < request.Min)
+                    {
+                        SendChoiceFailureResponse(request.RequestId);
+                        break;
+                    }
+
                     _renderer.ShowIntegerChoiceOverlay(
                         request.Title,
                         request.Min,
@@ -2053,6 +2161,9 @@ namespace Monopoly5D
                     break;
                 case MultiplayerChoiceKind.TravelCarry:
                     ShowRemoteTravelCarryChoice(request);
+                    break;
+                default:
+                    SendChoiceFailureResponse(request.RequestId);
                     break;
             }
         }
@@ -2069,6 +2180,12 @@ namespace Monopoly5D
             }
 
             _pendingRemoteChoices.Remove(response.RequestId);
+            if (!response.Succeeded)
+            {
+                pendingChoice.OnFailure();
+                return;
+            }
+
             pendingChoice.OnResponse(response);
         }
 
@@ -2091,6 +2208,7 @@ namespace Monopoly5D
 
             if (choices.Count == 0)
             {
+                SendChoiceFailureResponse(request.RequestId);
                 return;
             }
 
@@ -2113,6 +2231,7 @@ namespace Monopoly5D
         {
             if (!TryFindBoard(request.ReferenceDimension, request.ReferenceMonth, out Board? board) || board == null)
             {
+                SendChoiceFailureResponse(request.RequestId);
                 return;
             }
 
@@ -2145,6 +2264,7 @@ namespace Monopoly5D
 
             if (choices.Count == 0)
             {
+                SendChoiceFailureResponse(request.RequestId);
                 return;
             }
 
@@ -2191,6 +2311,7 @@ namespace Monopoly5D
         {
             if (!TryFindBoard(request.ReferenceDimension, request.ReferenceMonth, out Board? board) || board == null)
             {
+                SendChoiceFailureResponse(request.RequestId);
                 return;
             }
 
@@ -2215,6 +2336,7 @@ namespace Monopoly5D
             List<Card> cards = [.. request.Cards.Select(CreateCardFromReference)];
             if (cards.Count == 0)
             {
+                SendChoiceFailureResponse(request.RequestId);
                 return;
             }
 
@@ -2236,6 +2358,7 @@ namespace Monopoly5D
         {
             if (request.Cards.Length == 0)
             {
+                SendChoiceFailureResponse(request.RequestId);
                 return;
             }
 
@@ -2253,12 +2376,14 @@ namespace Monopoly5D
                 || !TryFindToken(request.Tokens[0], out Token? token, allowPositionMismatch: true)
                 || token == null)
             {
+                SendChoiceFailureResponse(request.RequestId);
                 return;
             }
 
             Board? board = token.GetBoard();
             if (board == null)
             {
+                SendChoiceFailureResponse(request.RequestId);
                 return;
             }
 
@@ -2289,6 +2414,7 @@ namespace Monopoly5D
                 || !TryFindBoard(request.BoardDimensions[0], request.BoardMonths[0], out Board? destination)
                 || destination == null)
             {
+                SendChoiceFailureResponse(request.RequestId);
                 return;
             }
 
@@ -2302,7 +2428,8 @@ namespace Monopoly5D
             int value = 0,
             int money = 0,
             int[]? cardIndices = null,
-            MultiplayerCardReference[]? cards = null)
+            MultiplayerCardReference[]? cards = null,
+            bool succeeded = true)
         {
             _renderer.SuppressPersistentHudBriefly(TimeSpan.FromMilliseconds(RemoteChoiceFollowUpHudSuppressMs));
             MultiplayerChoiceResponsePayload response = new(
@@ -2312,10 +2439,16 @@ namespace Monopoly5D
                 money,
                 cardIndices ?? [],
                 cards,
-                _session.Multiplayer.LocalPlayerId);
+                _session.Multiplayer.LocalPlayerId,
+                succeeded);
             _ = _session.SendMultiplayerCommandAsync(
                 MultiplayerCommandTypes.ChoiceResponse,
                 JsonSerializer.Serialize(response, MultiplayerCommandJsonOptions));
+        }
+
+        private void SendChoiceFailureResponse(Guid requestId)
+        {
+            SendChoiceResponse(requestId, selectionIndex: -1, succeeded: false);
         }
 
         private static MultiplayerTokenReference CreateTokenReference(Token token)
@@ -2357,6 +2490,25 @@ namespace Monopoly5D
                 && card.VisualKind == reference.VisualKind
                 && card.EffectKind == reference.EffectKind
                 && card.Values.SequenceEqual(reference.Values);
+        }
+
+        private bool TryConsumeRemotePropertyLandingPrompt(BoardSpaceCommandPayload payload)
+        {
+            return _remotePropertyLandingPrompts.Remove(new RemotePropertyLandingPrompt(
+                payload.Dimension,
+                payload.Month,
+                payload.PlayerId,
+                payload.SpaceIndex));
+        }
+
+        private void ClearRemotePropertyLandingPrompts(byte playerId)
+        {
+            _remotePropertyLandingPrompts.RemoveWhere(prompt => prompt.PlayerId == playerId);
+        }
+
+        private static bool IsLandingOnlyBoardCommand(string commandType)
+        {
+            return commandType is CommandBuyStreet or CommandBuySharedProperty;
         }
 
         private void ExecuteBoardSpaceCommand(string commandType, Board board, byte playerId, byte spaceIndex, Action localAction)
@@ -2705,6 +2857,7 @@ namespace Monopoly5D
                 return;
             }
 
+            ClearRemotePropertyLandingPrompts(payload.PlayerId);
             _engine.AdvanceTurn();
         }
 
@@ -2724,13 +2877,23 @@ namespace Monopoly5D
                 return;
             }
 
+            if (!TryResolveAuthoritativeRollTotal(
+                token.GetBoard(),
+                payload.PlayerId,
+                payload.Dice,
+                payload.PlayedCards,
+                ManualRollDiceCount,
+                payload.Total,
+                out int total))
+            {
+                return;
+            }
+
             if (payload.PaidBail)
             {
                 _engine.TryBailToken(token);
             }
 
-            RemovePlayedRollCardsFromAuthoritativeBoard(token.GetBoard(), payload.PlayerId, payload.PlayedCards);
-            int total = payload.Total ?? payload.Dice.Sum();
             _engine.RollToMove(token, total, payload.Dice);
         }
 
@@ -2873,6 +3036,11 @@ namespace Monopoly5D
                 return;
             }
 
+            if (IsLandingOnlyBoardCommand(command.CommandType) && !TryConsumeRemotePropertyLandingPrompt(payload))
+            {
+                return;
+            }
+
             switch (command.CommandType)
             {
                 case CommandBuyStreet:
@@ -2945,6 +3113,7 @@ namespace Monopoly5D
 
             MultiplayerArmageddonCommandPayload? payload = DeserializeCommandPayload<MultiplayerArmageddonCommandPayload>(command);
             if (payload == null
+                || command.PlayerId != _session.Multiplayer.HostPlayerId
                 || !TryFindBoard(payload.Dimension, payload.Month, out Board? board)
                 || board == null
                 || _engine.State.IsGameEnded)
@@ -3021,6 +3190,11 @@ namespace Monopoly5D
                 return;
             }
 
+            if (!TryConsumeRemotePropertyLandingPrompt(payload))
+            {
+                return;
+            }
+
             StartAuction(board, payload.SpaceIndex, payload.PlayerId);
         }
 
@@ -3028,6 +3202,7 @@ namespace Monopoly5D
         {
             MultiplayerPropertyLandingRequestPayload? payload = DeserializeCommandPayload<MultiplayerPropertyLandingRequestPayload>(command);
             if (payload == null
+                || command.PlayerId != _session.Multiplayer.HostPlayerId
                 || !_renderer.CanControlPlayer(payload.PlayerId)
                 || !TryFindBoard(payload.Dimension, payload.Month, out Board? board)
                 || board == null
@@ -3081,7 +3256,7 @@ namespace Monopoly5D
                                 return;
                             }
 
-                                _engine.TryBuySharedProperty(board, payload.PlayerId, payload.SpaceIndex);
+                            _engine.TryBuySharedProperty(board, payload.PlayerId, payload.SpaceIndex);
                         }),
                     !canBuy),
                 new(
@@ -3105,6 +3280,7 @@ namespace Monopoly5D
         {
             BoardSpaceCommandPayload? payload = DeserializeCommandPayload<BoardSpaceCommandPayload>(command);
             if (payload == null
+                || command.PlayerId != _session.Multiplayer.HostPlayerId
                 || !TryFindBoard(payload.Dimension, payload.Month, out Board? board)
                 || board == null
                 || payload.SpaceIndex >= _engine.State.BoardSize)
@@ -3164,7 +3340,6 @@ namespace Monopoly5D
                 return;
             }
 
-            _engine.State.Marketplace.RemoveTradeGroup(proposal.TradeGroupId);
             if (command.CommandType == MultiplayerCommandTypes.TradeProposeDraft)
             {
                 _engine.State.Marketplace.ProposeDraft(proposal, payload.PlayerId);

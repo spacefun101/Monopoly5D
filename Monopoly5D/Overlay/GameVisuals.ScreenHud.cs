@@ -294,6 +294,13 @@ namespace Monopoly5D
 
             private void EnsureRoot()
             {
+                if (_root != null
+                    && _mainWindow != null
+                    && !_mainWindow.ScreenUi.Children.Contains(_root))
+                {
+                    TeardownVisuals();
+                }
+
                 if (_root != null || _mainWindow == null)
                 {
                     return;

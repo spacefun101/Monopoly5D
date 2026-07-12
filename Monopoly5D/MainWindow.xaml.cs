@@ -584,6 +584,7 @@ namespace Monopoly5D
         private async void HandleOnlineLobbyChanged(OnlineLobbySnapshot snapshot, string? oldRoomCode)
         {
             _lastOnlineLobbySnapshot = snapshot;
+            string requestedRoomCode = snapshot.RoomCode;
             await _onlineLobbySyncLock.WaitAsync();
             try
             {
@@ -611,6 +612,7 @@ namespace Monopoly5D
                         snapshot.HostClientId);
                     _onlineLobbyIsHost = true;
                     AttachOnlineLobbyClientHandlers(_onlineLobbyClient);
+                    ApplyOnlineLobbyRetriedRoomCode(snapshot, requestedRoomCode);
                     return;
                 }
 
@@ -622,6 +624,8 @@ namespace Monopoly5D
                 {
                     await _onlineLobbyClient.PublishSnapshotAsync(snapshot);
                 }
+
+                ApplyOnlineLobbyRetriedRoomCode(snapshot, requestedRoomCode);
             }
             catch (Exception ex)
             {
@@ -636,6 +640,17 @@ namespace Monopoly5D
             {
                 _onlineLobbySyncLock.Release();
             }
+        }
+
+        private void ApplyOnlineLobbyRetriedRoomCode(OnlineLobbySnapshot snapshot, string requestedRoomCode)
+        {
+            if (string.Equals(snapshot.RoomCode, requestedRoomCode, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            _lastOnlineLobbySnapshot = snapshot;
+            _menuPresenter?.ApplyOnlineLobbySnapshot(snapshot);
         }
 
         private void AttachOnlineLobbyClientHandlers(SignalROnlineLobbyClient client)
@@ -1447,6 +1462,7 @@ namespace Monopoly5D
             {
                 _onlineSetupServer ??= await SignalRMultiplayerServer.StartAsync(DefaultMultiplayerServerUrl);
                 _onlineLobbyServerUrl = _onlineSetupServer.Url;
+                await AssignFreshOnlineSessionCodeAsync(_onlineSetupServer.Url);
                 string playerName = localPlayerIndex < _playerNames.Length ? _playerNames[localPlayerIndex] : Environment.UserName;
                 bool started = await StartOnlineHostSessionAsync(_currentOnlineSessionId, (byte)localPlayerIndex, playerName);
                 if (started)
@@ -2589,6 +2605,7 @@ namespace Monopoly5D
                 ClearGameCursor();
                 _currentSaveSlot = null;
                 _currentSaveMode = SaveGameMetadata.LocalGameMode;
+                ClearCurrentOnlineSessionCodes();
                 _elapsedSecondsBeforeCurrentRun = 0.0;
                 _lastSessionSaveUtc = null;
 
