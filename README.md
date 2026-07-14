@@ -14,31 +14,52 @@ Install these first:
 Quick install with PowerShell:
 
 ```powershell
-$winget install --id Git.Git -e
-winget install --id Microsoft.DotNet.SDK.10 -e$
+winget install --id Git.Git -e
+winget install --id Microsoft.DotNet.SDK.10 -e
+```
 
 
 *Downloading*
 
-Enter these in powershell to clone the repository, replacing USERPROFILE with yours:
+Go to the correct directory, replacing $env:USERPROFILE with yours:
 
+```powershell
 cd $env:USERPROFILE\source\repos
+```
+
+If that doesn't exist yet, make it with inside $env:USERPROFILE:
+
+```powershell
+mkdir source
+cd source
+mkdir repos
+cd repos
+```
+
+Enter these in powershell to clone the repository:
+
+```powershell
 git clone https://github.com/spacefun101/Monopoly5D.git
 cd Monopoly5D
+```
 
 If the folder already exists and you just want the latest version:
 
+```powershell
 cd $env:USERPROFILE\source\repos\Monopoly5D
 git pull
+```
 
 
 *Build and Run*
 
 From the repository folder:
 
+```powershell
 dotnet restore .\Monopoly5D.slnx
 dotnet build .\Monopoly5D.slnx
 dotnet run --project .\Monopoly5D\Monopoly5D.csproj
+```
 
 
 *Online Multiplayer*
