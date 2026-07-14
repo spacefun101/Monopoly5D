@@ -3006,15 +3006,28 @@ namespace Monopoly5D
 
         private async void TryJoinEnteredRoom()
         {
-            string attemptedRoomCode = OnlineLobbyService.NormalizeRoomCode(_joinRoomCode);
-            ClearJoinCodeInput();
-            if (string.IsNullOrWhiteSpace(attemptedRoomCode))
+            try
             {
-                ShowJoinOnlineGameScreen();
-                return;
-            }
+                string attemptedRoomCode = OnlineLobbyService.NormalizeRoomCode(_joinRoomCode);
+                ClearJoinCodeInput();
+                if (string.IsNullOrWhiteSpace(attemptedRoomCode))
+                {
+                    ShowJoinOnlineGameScreen();
+                    return;
+                }
 
-            await TryJoinRoomCodeAsync(attemptedRoomCode);
+                await TryJoinRoomCodeAsync(attemptedRoomCode);
+            }
+            catch
+            {
+                if (!_disposed)
+                {
+                    ShowJoinResultMessage(
+                        "Join Failed",
+                        "Unable to join that online room.",
+                        [("Ok", ShowJoinOnlineGameScreen)]);
+                }
+            }
         }
 
         private async Task TryJoinRoomCodeAsync(string roomCode)

@@ -257,7 +257,7 @@ namespace Monopoly5D
 
                 foreach (Timeline timeline in State.Timelines)
                 {
-                    timeline.Advance(State.PlayerTurn);
+                    timeline.Advance(State.PlayerTurn, rebuildActiveTokens: false);
                 }
                 for (byte i = 0; i < State.NPlayers; ++i)
                 {
@@ -1748,7 +1748,7 @@ namespace Monopoly5D
 
         private void ApplyTripleRollReward(Token token)
         {
-            token.JailPasses += TripleRollJailPassReward;
+            token.JailPasses = (byte)Math.Clamp(token.JailPasses + TripleRollJailPassReward, 0, byte.MaxValue);
             token.GetBoard()?.ChangeMoney(token.PlayerId, TripleRollMoneyReward);
         }
 

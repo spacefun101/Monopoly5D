@@ -50,7 +50,7 @@ namespace Monopoly5D
         }
 
         // Advance the timeline by one month
-        public void Advance(byte playerTurn)
+        public void Advance(byte playerTurn, bool rebuildActiveTokens = true)
         {
             // If the timeline has ended, do nothing
             if (_state.IsGameEnded || Ended) 
@@ -100,7 +100,10 @@ namespace Monopoly5D
                 }
             }
 
-            _state.RebuildActiveTokens();
+            if (rebuildActiveTokens)
+            {
+                _state.RebuildActiveTokens();
+            }
         }
 
         // Freeze the timeline for a given number of months

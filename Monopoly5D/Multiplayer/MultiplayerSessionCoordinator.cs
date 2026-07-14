@@ -1,5 +1,8 @@
 using System;
+using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -16,8 +19,9 @@ namespace Monopoly5D
         private const int CursorThrottleMilliseconds = 33;
         private const int SnapshotDeferralRetryMilliseconds = 25;
         private const int GuestSnapshotCoalesceMilliseconds = 16;
+        private const int SnapshotCompressionThresholdCharacters = 64 * 1024;
         private const int HeartbeatIntervalMilliseconds = 2000;
-        private static readonly TimeSpan HostHeartbeatTimeout = TimeSpan.FromSeconds(8);
+        private static readonly TimeSpan HostHeartbeatTimeout = TimeSpan.FromSeconds(20);
 
         private static readonly JsonSerializerOptions SerializerOptions = new()
         {
@@ -28,9 +32,12 @@ namespace Monopoly5D
         private readonly IMultiplayerTransport _transport;
         private readonly SignalRMultiplayerServer? _server;
         private readonly object _snapshotSync = new();
+        private readonly SemaphoreSlim _snapshotBroadcastSemaphore = new(1, 1);
         private CancellationTokenSource? _snapshotThrottleCts;
         private CancellationTokenSource? _guestSnapshotPreparationCts;
+        private CancellationTokenSource? _heartbeatCts;
         private DateTime _snapshotThrottleStartedUtc = DateTime.MinValue;
+        private bool _snapshotBroadcastPending;
         private long _snapshotVersion;
         private long _lastAppliedSnapshotVersion;
         private long _commandSequence;
@@ -38,7 +45,6 @@ namespace Monopoly5D
         private MultiplayerSnapshotMessage? _queuedGuestSnapshot;
         private PreparedMultiplayerSnapshot? _deferredSnapshot;
         private DispatcherTimer? _deferredSnapshotTimer;
-        private DispatcherTimer? _heartbeatTimer;
         private DateTime _lastHostHeartbeatUtc = DateTime.MinValue;
         private bool _hostDisconnectRaised;
         private bool _disposed;
@@ -193,6 +199,7 @@ namespace Monopoly5D
                 _guestSnapshotPreparationCts?.Dispose();
                 _guestSnapshotPreparationCts = null;
                 _queuedGuestSnapshot = null;
+                _snapshotBroadcastPending = false;
             }
 
             if (_deferredSnapshotTimer != null)
@@ -202,12 +209,9 @@ namespace Monopoly5D
                 _deferredSnapshotTimer = null;
             }
 
-            if (_heartbeatTimer != null)
-            {
-                _heartbeatTimer.Stop();
-                _heartbeatTimer.Tick -= HandleHeartbeatTimerTick;
-                _heartbeatTimer = null;
-            }
+            _heartbeatCts?.Cancel();
+            _heartbeatCts?.Dispose();
+            _heartbeatCts = null;
 
             _deferredSnapshot = null;
 
@@ -442,45 +446,55 @@ namespace Monopoly5D
 
         private void StartHeartbeatTimer()
         {
-            if (!_session.Multiplayer.IsEnabled || _heartbeatTimer != null)
+            if (!_session.Multiplayer.IsEnabled || _heartbeatCts != null)
             {
                 return;
             }
 
             _lastHostHeartbeatUtc = DateTime.UtcNow;
-            Dispatcher dispatcher = _session.Renderer?.UiDispatcher ?? Dispatcher.CurrentDispatcher;
-            _heartbeatTimer = new DispatcherTimer(DispatcherPriority.Background, dispatcher)
-            {
-                Interval = TimeSpan.FromMilliseconds(HeartbeatIntervalMilliseconds)
-            };
-            _heartbeatTimer.Tick += HandleHeartbeatTimerTick;
-            _heartbeatTimer.Start();
+            _heartbeatCts = new CancellationTokenSource();
+            CancellationToken token = _heartbeatCts.Token;
+            _ = Task.Run(() => RunHeartbeatLoopAsync(token), CancellationToken.None);
         }
 
-        private void HandleHeartbeatTimerTick(object? sender, EventArgs e)
+        private async Task RunHeartbeatLoopAsync(CancellationToken cancellationToken)
         {
-            if (_disposed)
+            try
             {
-                _heartbeatTimer?.Stop();
-                return;
-            }
+                while (!_disposed && !cancellationToken.IsCancellationRequested)
+                {
+                    await Task.Delay(HeartbeatIntervalMilliseconds, cancellationToken).ConfigureAwait(false);
 
-            if (_session.Multiplayer.IsGuest
-                && DateTime.UtcNow - _lastHostHeartbeatUtc > HostHeartbeatTimeout)
+                    if (_disposed || cancellationToken.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    if (_session.Multiplayer.IsGuest
+                        && DateTime.UtcNow - _lastHostHeartbeatUtc > HostHeartbeatTimeout)
+                    {
+                        RaiseGuestHostDisconnected("The multiplayer host connection was lost.");
+                        return;
+                    }
+
+                    await SendHeartbeatSafelyAsync(cancellationToken).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException)
             {
-                RaiseGuestHostDisconnected("The multiplayer host connection was lost.");
-                return;
             }
-
-            _ = SendHeartbeatSafelyAsync();
         }
 
-        private async Task SendHeartbeatSafelyAsync()
+        private async Task SendHeartbeatSafelyAsync(CancellationToken cancellationToken = default)
         {
             try
             {
                 await _transport.SendAsync(
-                    new MultiplayerEnvelope(MultiplayerPayloadKind.Heartbeat, _session.Multiplayer.LocalPlayerId, "{}"));
+                    new MultiplayerEnvelope(MultiplayerPayloadKind.Heartbeat, _session.Multiplayer.LocalPlayerId, "{}"),
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
             }
             catch
             {
@@ -558,7 +572,7 @@ namespace Monopoly5D
                 }
 
                 object preparedSnapshot = await Task.Run(
-                    () => GamePersistence.PrepareSnapshotForRestore(snapshot.SnapshotJson),
+                    () => GamePersistence.PrepareSnapshotForRestore(GetSnapshotJson(snapshot)),
                     cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -574,6 +588,9 @@ namespace Monopoly5D
             {
             }
             catch (InvalidDataException)
+            {
+            }
+            catch (FormatException)
             {
             }
             catch (NotSupportedException)
@@ -836,12 +853,106 @@ namespace Monopoly5D
                 return;
             }
 
+            if (!await _snapshotBroadcastSemaphore.WaitAsync(0, cancellationToken).ConfigureAwait(false))
+            {
+                MarkSnapshotBroadcastPending();
+                return;
+            }
+
+            try
+            {
+                bool sendAgain;
+                do
+                {
+                    ClearSnapshotBroadcastPending();
+                    long version = Interlocked.Increment(ref _snapshotVersion);
+                    Stopwatch stopwatch = Stopwatch.StartNew();
+                    string payload = await Task.Run(
+                        () => CreateSnapshotPayload(version),
+                        cancellationToken).ConfigureAwait(false);
+                    stopwatch.Stop();
+                    Debug.WriteLine(
+                        $"Multiplayer snapshot {version}: {payload.Length / 1024.0:F1} KiB prepared in {stopwatch.ElapsedMilliseconds} ms.");
+
+                    await _transport.SendAsync(
+                        new MultiplayerEnvelope(MultiplayerPayloadKind.Snapshot, _session.Multiplayer.LocalPlayerId, payload),
+                        cancellationToken).ConfigureAwait(false);
+                    sendAgain = TakeSnapshotBroadcastPending();
+                } while (!_disposed && _session.Multiplayer.IsHost && sendAgain);
+            }
+            finally
+            {
+                _snapshotBroadcastSemaphore.Release();
+            }
+        }
+
+        private string CreateSnapshotPayload(long version)
+        {
             string snapshotJson = GamePersistence.SaveToJson(_session, _session.CreateMultiplayerSnapshotMetadata());
-            MultiplayerSnapshotMessage snapshot = new(Interlocked.Increment(ref _snapshotVersion), snapshotJson);
-            string payload = JsonSerializer.Serialize(snapshot, SerializerOptions);
-            await _transport.SendAsync(
-                new MultiplayerEnvelope(MultiplayerPayloadKind.Snapshot, _session.Multiplayer.LocalPlayerId, payload),
-                cancellationToken);
+            bool shouldCompress = snapshotJson.Length >= SnapshotCompressionThresholdCharacters;
+            MultiplayerSnapshotMessage snapshot = shouldCompress
+                ? new MultiplayerSnapshotMessage(version, CompressSnapshotJson(snapshotJson), IsCompressed: true)
+                : new MultiplayerSnapshotMessage(version, snapshotJson);
+            return JsonSerializer.Serialize(snapshot, SerializerOptions);
+        }
+
+        private void MarkSnapshotBroadcastPending()
+        {
+            lock (_snapshotSync)
+            {
+                _snapshotBroadcastPending = true;
+            }
+        }
+
+        private void ClearSnapshotBroadcastPending()
+        {
+            lock (_snapshotSync)
+            {
+                _snapshotBroadcastPending = false;
+            }
+        }
+
+        private bool TakeSnapshotBroadcastPending()
+        {
+            lock (_snapshotSync)
+            {
+                if (!_snapshotBroadcastPending)
+                {
+                    return false;
+                }
+
+                _snapshotBroadcastPending = false;
+                return true;
+            }
+        }
+
+        private static string GetSnapshotJson(MultiplayerSnapshotMessage snapshot)
+        {
+            return snapshot.IsCompressed
+                ? DecompressSnapshotJson(snapshot.SnapshotJson)
+                : snapshot.SnapshotJson;
+        }
+
+        private static string CompressSnapshotJson(string snapshotJson)
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(snapshotJson);
+            using MemoryStream output = new();
+            using (GZipStream gzip = new(output, CompressionLevel.Fastest, leaveOpen: true))
+            {
+                gzip.Write(bytes, 0, bytes.Length);
+            }
+
+            return Convert.ToBase64String(output.ToArray());
+        }
+
+        private static string DecompressSnapshotJson(string compressedSnapshotJson)
+        {
+            byte[] bytes = Convert.FromBase64String(compressedSnapshotJson);
+            using MemoryStream input = new(bytes);
+            using GZipStream gzip = new(input, CompressionMode.Decompress);
+            using MemoryStream output = new();
+            gzip.CopyTo(output);
+            return Encoding.UTF8.GetString(output.ToArray());
         }
 
         private Task RunOnGameThreadAsync(Action action, DispatcherPriority priority = DispatcherPriority.Normal)

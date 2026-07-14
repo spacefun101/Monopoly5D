@@ -22,6 +22,8 @@ namespace Monopoly5D
         private const double AutorollOverlayPollMs = 100.0;
         private const double AutorollRemoteResponseGraceMs = 700.0;
         private const double RemoteChoiceFollowUpHudSuppressMs = 650.0;
+        private static readonly TimeSpan RemoteChoiceTimeout = TimeSpan.FromMinutes(5);
+        private static readonly TimeSpan RemoteChoiceTimeoutPollInterval = TimeSpan.FromSeconds(15);
         private const string CommandAdvanceTurn = MultiplayerCommandTypes.AdvanceTurn;
         private const string CommandRollToken = MultiplayerCommandTypes.RollToken;
         private const string CommandBailToken = MultiplayerCommandTypes.BailToken;
@@ -42,7 +44,11 @@ namespace Monopoly5D
             PropertyNameCaseInsensitive = true
         };
 
-        private sealed record PendingRemoteChoice(byte PlayerId, Action<MultiplayerChoiceResponsePayload> OnResponse, Action OnFailure);
+        private sealed record PendingRemoteChoice(
+            byte PlayerId,
+            DateTime CreatedUtc,
+            Action<MultiplayerChoiceResponsePayload> OnResponse,
+            Action OnFailure);
 
         private readonly record struct RemotePropertyLandingPrompt(
             int Dimension,
@@ -54,6 +60,7 @@ namespace Monopoly5D
         private readonly GameEngine _engine;
         private readonly GameVisuals _renderer;
         private readonly DispatcherTimer _autorollTimer;
+        private readonly DispatcherTimer _remoteChoiceTimeoutTimer;
         private readonly Dictionary<Guid, PendingRemoteChoice> _pendingRemoteChoices = [];
         private readonly Dictionary<MultiplayerTokenReference, IDisposable> _remoteDrawnCardPreviews = [];
         private readonly Dictionary<MultiplayerTokenReference, MultiplayerCardReference> _pendingRemoteDrawnCardPreviews = [];
@@ -88,6 +95,11 @@ namespace Monopoly5D
                 Interval = TimeSpan.FromMilliseconds(AppSettingsStore.Current.AutorollStepDelayMs)
             };
             _autorollTimer.Tick += HandleAutorollTimerTick;
+            _remoteChoiceTimeoutTimer = new DispatcherTimer
+            {
+                Interval = RemoteChoiceTimeoutPollInterval
+            };
+            _remoteChoiceTimeoutTimer.Tick += HandleRemoteChoiceTimeoutTimerTick;
 
             _engine.DiceRollUiRequestHandler = TryShowDiceRollOverlay;
             _engine.PropertyLandingUiRequestHandler = HandlePropertyLandingRequested;
@@ -116,12 +128,15 @@ namespace Monopoly5D
             _renderer.MultiplayerCommandRequested += HandleRendererMultiplayerCommandRequested;
             _session.MultiplayerCommandReceived += HandleMultiplayerCommandReceived;
             _session.MultiplayerSnapshotMetadataReceived += HandleMultiplayerSnapshotMetadataReceived;
+            _session.Multiplayer.PlayerConnectionChanged += HandleMultiplayerPlayerConnectionChanged;
         }
 
         public void Dispose()
         {
             _autorollTimer.Stop();
             _autorollTimer.Tick -= HandleAutorollTimerTick;
+            _remoteChoiceTimeoutTimer.Stop();
+            _remoteChoiceTimeoutTimer.Tick -= HandleRemoteChoiceTimeoutTimerTick;
 
             _engine.DiceRollUiRequestHandler = null;
             _engine.PropertyLandingUiRequestHandler = null;
@@ -150,6 +165,7 @@ namespace Monopoly5D
             _renderer.MultiplayerCommandRequested -= HandleRendererMultiplayerCommandRequested;
             _session.MultiplayerCommandReceived -= HandleMultiplayerCommandReceived;
             _session.MultiplayerSnapshotMetadataReceived -= HandleMultiplayerSnapshotMetadataReceived;
+            _session.Multiplayer.PlayerConnectionChanged -= HandleMultiplayerPlayerConnectionChanged;
             _pendingRemoteChoices.Clear();
             _remotePropertyLandingPrompts.Clear();
             ClearRemoteDrawnCardPreviews();
@@ -2102,11 +2118,95 @@ namespace Monopoly5D
                 return false;
             }
 
-            _pendingRemoteChoices[request.RequestId] = new PendingRemoteChoice(token.PlayerId, onResponse, onFailure ?? (() => { }));
+            _pendingRemoteChoices[request.RequestId] = new PendingRemoteChoice(
+                token.PlayerId,
+                DateTime.UtcNow,
+                onResponse,
+                onFailure ?? (() => { }));
+            EnsureRemoteChoiceTimeoutTimerRunning();
             _ = _session.SendMultiplayerCommandAsync(
                 MultiplayerCommandTypes.ChoiceRequest,
                 JsonSerializer.Serialize(request, MultiplayerCommandJsonOptions));
             return true;
+        }
+
+        private void HandleMultiplayerPlayerConnectionChanged(byte playerId, bool isConnected)
+        {
+            if (!isConnected)
+            {
+                FailPendingRemoteChoicesForPlayer(playerId);
+            }
+        }
+
+        private void HandleRemoteChoiceTimeoutTimerTick(object? sender, EventArgs e)
+        {
+            if (_pendingRemoteChoices.Count == 0)
+            {
+                _remoteChoiceTimeoutTimer.Stop();
+                return;
+            }
+
+            DateTime timeoutCutoffUtc = DateTime.UtcNow - RemoteChoiceTimeout;
+            List<Guid> timedOutRequestIds = [.. _pendingRemoteChoices
+                .Where(pair => pair.Value.CreatedUtc <= timeoutCutoffUtc)
+                .Select(static pair => pair.Key)];
+
+            foreach (Guid requestId in timedOutRequestIds)
+            {
+                FailPendingRemoteChoice(requestId);
+            }
+
+            if (_pendingRemoteChoices.Count == 0)
+            {
+                _remoteChoiceTimeoutTimer.Stop();
+            }
+        }
+
+        private void EnsureRemoteChoiceTimeoutTimerRunning()
+        {
+            if (!_remoteChoiceTimeoutTimer.IsEnabled)
+            {
+                _remoteChoiceTimeoutTimer.Start();
+            }
+        }
+
+        private void FailPendingRemoteChoicesForPlayer(byte playerId)
+        {
+            List<Guid> requestIds = [.. _pendingRemoteChoices
+                .Where(pair => pair.Value.PlayerId == playerId)
+                .Select(static pair => pair.Key)];
+
+            foreach (Guid requestId in requestIds)
+            {
+                FailPendingRemoteChoice(requestId);
+            }
+
+            if (_pendingRemoteChoices.Count == 0)
+            {
+                _remoteChoiceTimeoutTimer.Stop();
+            }
+        }
+
+        private void FailPendingRemoteChoice(Guid requestId)
+        {
+            if (!_pendingRemoteChoices.Remove(requestId, out PendingRemoteChoice? pendingChoice))
+            {
+                return;
+            }
+
+            InvokePendingRemoteChoiceFailure(pendingChoice);
+        }
+
+        private static void InvokePendingRemoteChoiceFailure(PendingRemoteChoice pendingChoice)
+        {
+            try
+            {
+                pendingChoice.OnFailure();
+            }
+            catch
+            {
+                // Failure callbacks are fallback paths; never let one broken callback pin the game.
+            }
         }
 
         private void ApplyChoiceRequestCommand(MultiplayerCommandMessage command)
@@ -2180,9 +2280,14 @@ namespace Monopoly5D
             }
 
             _pendingRemoteChoices.Remove(response.RequestId);
+            if (_pendingRemoteChoices.Count == 0)
+            {
+                _remoteChoiceTimeoutTimer.Stop();
+            }
+
             if (!response.Succeeded)
             {
-                pendingChoice.OnFailure();
+                InvokePendingRemoteChoiceFailure(pendingChoice);
                 return;
             }
 
