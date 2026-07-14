@@ -14,8 +14,8 @@ Install these first:
 Quick install with PowerShell:
 
 ```powershell
-winget install --id Git.Git -e
-winget install --id Microsoft.DotNet.SDK.10 -e
+$winget install --id Git.Git -e
+winget install --id Microsoft.DotNet.SDK.10 -e$
 
 
 *Downloading*
