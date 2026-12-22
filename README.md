@@ -140,9 +140,3 @@ If guests cannot join on LAN, make sure everyone is on the same network, Windows
 If guests cannot join through the public server, make sure the host is also using Public Server mode and the server/tunnel is running.
 
 If a room code does not work, verify that the host has not closed the lobby or started a different game with a new code.
-
-
-
-**Final Notes**
-
-Please report any bugs and issues here. Also join the discord at https://discord.gg/M6mScPYKDB to speak to developers, contribute, report issues, and find people to play with. I hope you enjoy.
