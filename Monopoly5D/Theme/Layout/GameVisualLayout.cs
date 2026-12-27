@@ -153,24 +153,25 @@ namespace Monopoly5D
         public (int X, int Y) GetTokenOrigin(Token token)
         {
             int spacesPerSide = GetSpacesPerSide();
-            (int x, int y) = GetSpaceOrigin(token.Position);
-            int rotation = token.Position / spacesPerSide;
+            byte spaceIndex = token.SpaceIndex;
+            (int x, int y) = GetSpaceOrigin(spaceIndex);
+            int rotation = spaceIndex / spacesPerSide;
 
             int xOffset;
             int yOffset;
             int size;
             int height = BoardSpaceHeight;
-            int width = token.Position % spacesPerSide == 0 ? BoardSpaceHeight : BoardSpaceWidth;
+            int width = spaceIndex % spacesPerSide == 0 ? BoardSpaceHeight : BoardSpaceWidth;
 
             if (token.CanRoll)
             {
-                (xOffset, yOffset) = token.Position % spacesPerSide == 0 ?
+                (xOffset, yOffset) = spaceIndex % spacesPerSide == 0 ?
                     ActiveTokenCornerLocation : ActiveTokenLocation;
                 size = ActiveTokenSize;
             }
             else
             {
-                (xOffset, yOffset) = token.Position % spacesPerSide == 0 ?
+                (xOffset, yOffset) = spaceIndex % spacesPerSide == 0 ?
                     InactiveTokenCornerLocations[token.PlayerId] : InactiveTokenLocations[token.PlayerId];
                 size = InactiveTokenSize;
             }

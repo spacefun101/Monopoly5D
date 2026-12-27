@@ -13,6 +13,7 @@ public sealed class GameSession : IDisposable, IAsyncDisposable
         internal GameVisuals? Renderer { get; private set; }
         internal event Action<MultiplayerCommandMessage>? MultiplayerCommandReceived;
         internal event Action<SaveGameMetadata>? MultiplayerSnapshotMetadataReceived;
+        internal event Action<Exception>? MultiplayerSnapshotRestoreFailed;
         internal event Action<string>? MultiplayerHostDisconnected;
 
         private GameInteractionController? _interactionController;
@@ -299,6 +300,11 @@ public sealed class GameSession : IDisposable, IAsyncDisposable
             {
                 MultiplayerSnapshotMetadataReceived?.Invoke(metadata);
             }
+        }
+
+        internal void RaiseMultiplayerSnapshotRestoreFailed(Exception exception)
+        {
+            MultiplayerSnapshotRestoreFailed?.Invoke(exception);
         }
 
         internal void RaiseMultiplayerHostDisconnected(string message)

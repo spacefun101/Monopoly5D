@@ -1478,7 +1478,7 @@ namespace Monopoly5D
 
         private List<Token> GetCopperSpearTargets(Board board, byte playerId)
         {
-            HashSet<byte> playerPositions = [.. GetPlayerTokens(board, playerId).Select(static token => token.Position)];
+            HashSet<BoardPosition> playerPositions = [.. GetPlayerTokens(board, playerId).Select(static token => token.Position)];
             return [.. board.Tokens.Where(token =>
                 token.GetBoard() == board
                 && token.PlayerId != playerId
@@ -1488,7 +1488,7 @@ namespace Monopoly5D
 
         private List<Token> GetDnaSplicerTargets(Board board, byte playerId)
         {
-            HashSet<byte> playerPositions = [.. GetPlayerTokens(board, playerId).Select(static token => token.Position)];
+            HashSet<BoardPosition> playerPositions = [.. GetPlayerTokens(board, playerId).Select(static token => token.Position)];
             return [.. board.Tokens.Where(token =>
                 token.GetBoard() == board
                 && token.PlayerId != playerId

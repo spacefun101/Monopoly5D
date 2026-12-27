@@ -19,7 +19,7 @@ namespace Monopoly5D
                 int Dimension,
                 int Month,
                 byte PlayerId,
-                byte Position,
+                BoardPosition Position,
                 int TokenIndex);
 
             private sealed class TokenRollPreviewState
@@ -173,7 +173,7 @@ namespace Monopoly5D
                 double totalWidth = diceCount * RollPreviewDieSize + Math.Max(0, diceCount - 1) * RollPreviewDieGap;
 
                 (int boardX, int boardY) = _owner.GetRelativeBoardOrigin(board.Dimension, board.Month);
-                (int tokenX, int tokenY) = _owner.GetRelativeActiveTokenOrigin(token.Position);
+                (int tokenX, int tokenY) = _owner.GetRelativeActiveTokenOrigin(token.SpaceIndex);
                 double tokenCenterX = boardX + tokenX + ActiveTokenSize / 2.0;
                 double left = tokenCenterX - totalWidth / 2.0;
                 double top = boardY + tokenY - RollPreviewDieSize - RollPreviewBottomSpacing;
@@ -221,7 +221,7 @@ namespace Monopoly5D
                 int dimension,
                 int month,
                 byte playerId,
-                byte position,
+                BoardPosition position,
                 int tokenIndex)
             {
                 if (_activeRollPreview == null)
@@ -451,7 +451,7 @@ namespace Monopoly5D
                 List<GameButton> buttons = [];
                 foreach ((Token token, GameButton button) in _tokenButtons)
                 {
-                    if (token.GetBoard() == board && token.Position == position)
+                    if (token.GetBoard() == board && token.SpaceIndex == position)
                     {
                         buttons.Add(button);
                     }
@@ -488,7 +488,7 @@ namespace Monopoly5D
 
                 int direction = Math.Sign(distance);
                 Point[] waypoints = new Point[stepCount + 1];
-                byte position = token.Position;
+                byte position = token.SpaceIndex;
                 for (int step = 0; step <= stepCount; ++step)
                 {
                     waypoints[step] = GetWorldActiveTokenPoint(board, position);
@@ -532,7 +532,7 @@ namespace Monopoly5D
                 }
 
                 Point destination = waypoints[^1];
-                byte destinationPosition = OffsetPositionByDistance(token.Position, distance);
+                byte destinationPosition = OffsetPositionByDistance(token.SpaceIndex, distance);
                 Ellipse visual = new()
                 {
                     Width = ActiveTokenSize,
@@ -563,8 +563,8 @@ namespace Monopoly5D
                     return;
                 }
 
-                byte destinationPosition = OffsetPositionByDistance(token.Position, distance);
-                if (token.Position == destinationPosition)
+                byte destinationPosition = OffsetPositionByDistance(token.SpaceIndex, distance);
+                if (token.SpaceIndex == destinationPosition)
                 {
                     return;
                 }
@@ -593,7 +593,7 @@ namespace Monopoly5D
                     return false;
                 }
 
-                if (token.Position == preview.DestinationPosition)
+                if (token.SpaceIndex == preview.DestinationPosition)
                 {
                     if (preview.KeepUntilAuthoritativeDestination && ReferenceEquals(token, preview.Token))
                     {

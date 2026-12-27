@@ -94,7 +94,7 @@ namespace Monopoly5D
             }
 
             (int boardX, int boardY) = GetRelativeBoardOrigin(board.Dimension, board.Month);
-            (int tokenX, int tokenY) = GetRelativeActiveTokenOrigin(token.Position);
+            (int tokenX, int tokenY) = GetRelativeActiveTokenOrigin(token.SpaceIndex);
             worldPoint = new(
                 boardX + tokenX + ActiveTokenSize / 2.0,
                 boardY + tokenY);

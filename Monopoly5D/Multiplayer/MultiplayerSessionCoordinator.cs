@@ -584,18 +584,16 @@ namespace Monopoly5D
             catch (OperationCanceledException)
             {
             }
-            catch (JsonException)
+            catch (Exception exception) when (exception is JsonException or InvalidDataException or FormatException or NotSupportedException)
             {
+                await ReportSnapshotRestoreFailureAsync(exception);
             }
-            catch (InvalidDataException)
-            {
-            }
-            catch (FormatException)
-            {
-            }
-            catch (NotSupportedException)
-            {
-            }
+        }
+
+        private Task ReportSnapshotRestoreFailureAsync(Exception exception)
+        {
+            Debug.WriteLine($"Multiplayer snapshot restore failed: {exception}");
+            return RunOnGameThreadAsync(() => _session.RaiseMultiplayerSnapshotRestoreFailed(exception));
         }
 
         private void ApplyPreparedSnapshot(PreparedMultiplayerSnapshot snapshot)
@@ -619,11 +617,10 @@ namespace Monopoly5D
             {
                 GC.Collect();
             }
-            catch (InvalidOperationException)
+            catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or InvalidDataException)
             {
-            }
-            catch (ArgumentException)
-            {
+                Debug.WriteLine($"Multiplayer snapshot restore failed: {exception}");
+                _session.RaiseMultiplayerSnapshotRestoreFailed(exception);
             }
         }
 
@@ -634,25 +631,25 @@ namespace Monopoly5D
                 return;
             }
 
-            Interlocked.Exchange(ref _lastAppliedSnapshotVersion, snapshot.Version);
             _suppressSnapshotScheduling = true;
             try
             {
+                SaveGameMetadata? metadata;
                 if (_session.Multiplayer.IsGuest)
                 {
-                    (SaveGameMetadata? metadata, SnapshotRestoreChanges changes) =
-                        GamePersistence.RestoreFromPreparedSnapshotIncremental(_session, snapshot.Snapshot);
-                    _session.RaiseMultiplayerSnapshotMetadataReceived(metadata);
+                    SnapshotRestoreChanges changes;
+                    (metadata, changes) = GamePersistence.RestoreFromPreparedSnapshotIncremental(_session, snapshot.Snapshot);
                     _session.Renderer?.ApplySnapshotRestoreChanges(changes);
                 }
                 else
                 {
-                    SaveGameMetadata? metadata = GamePersistence.RestoreFromPreparedSnapshot(_session, snapshot.Snapshot);
-                    _session.RaiseMultiplayerSnapshotMetadataReceived(metadata);
+                    metadata = GamePersistence.RestoreFromPreparedSnapshot(_session, snapshot.Snapshot);
                     _session.Renderer?.RenderCurrentState();
                 }
 
                 _session.Renderer?.RefreshMultiplayerContext();
+                Interlocked.Exchange(ref _lastAppliedSnapshotVersion, snapshot.Version);
+                _session.RaiseMultiplayerSnapshotMetadataReceived(metadata);
             }
             finally
             {
@@ -710,7 +707,7 @@ namespace Monopoly5D
             PreparedMultiplayerSnapshot snapshot = _deferredSnapshot;
             _deferredSnapshot = null;
             _deferredSnapshotTimer?.Stop();
-            ApplySnapshotNow(snapshot);
+            ApplyPreparedSnapshot(snapshot);
         }
 
         private void ApplyRemoteCursor(byte senderPlayerId, string payloadJson)
@@ -867,8 +864,14 @@ namespace Monopoly5D
                     ClearSnapshotBroadcastPending();
                     long version = Interlocked.Increment(ref _snapshotVersion);
                     Stopwatch stopwatch = Stopwatch.StartNew();
+                    object? capturedSnapshot = null;
+                    await RunOnGameThreadAsync(() =>
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        capturedSnapshot = GamePersistence.CaptureSnapshot(_session, _session.CreateMultiplayerSnapshotMetadata());
+                    }).ConfigureAwait(false);
                     string payload = await Task.Run(
-                        () => CreateSnapshotPayload(version),
+                        () => CreateSnapshotPayload(version, capturedSnapshot!),
                         cancellationToken).ConfigureAwait(false);
                     stopwatch.Stop();
                     Debug.WriteLine(
@@ -886,9 +889,9 @@ namespace Monopoly5D
             }
         }
 
-        private string CreateSnapshotPayload(long version)
+        private static string CreateSnapshotPayload(long version, object capturedSnapshot)
         {
-            string snapshotJson = GamePersistence.SaveToJson(_session, _session.CreateMultiplayerSnapshotMetadata());
+            string snapshotJson = GamePersistence.SerializeCapturedSnapshot(capturedSnapshot);
             bool shouldCompress = snapshotJson.Length >= SnapshotCompressionThresholdCharacters;
             MultiplayerSnapshotMessage snapshot = shouldCompress
                 ? new MultiplayerSnapshotMessage(version, CompressSnapshotJson(snapshotJson), IsCompressed: true)

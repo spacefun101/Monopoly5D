@@ -860,11 +860,14 @@ namespace Monopoly5D
             GameSession guestSession = _sessionManager.CreateSession(definition);
             TaskCompletionSource<object?> firstSnapshotRestored = new(TaskCreationOptions.RunContinuationsAsynchronously);
             void HandleFirstSnapshotRestored(SaveGameMetadata _) => firstSnapshotRestored.TrySetResult(null);
+            void HandleFirstSnapshotFailed(Exception exception) => firstSnapshotRestored.TrySetException(
+                new InvalidOperationException($"The initial game board could not be restored. {exception.Message}", exception));
             bool firstSnapshotHandlerAttached = false;
             try
             {
                 AttachMultiplayerSnapshotMetadataHandler(guestSession);
                 guestSession.MultiplayerSnapshotMetadataReceived += HandleFirstSnapshotRestored;
+                guestSession.MultiplayerSnapshotRestoreFailed += HandleFirstSnapshotFailed;
                 firstSnapshotHandlerAttached = true;
 
                 IProgress<double> renderProgress = MapLoadingProgress(progress, 0.18, 0.58);
@@ -890,8 +893,9 @@ namespace Monopoly5D
                     {
                         await firstSnapshotRestored.Task.WaitAsync(firstSnapshotWait.Token);
                     }
-                    catch (OperationCanceledException)
+                    catch (OperationCanceledException) when (firstSnapshotWait.IsCancellationRequested)
                     {
+                        throw new TimeoutException("The host connected, but the initial game board was not received. Please rejoin the game.");
                     }
                 }
 
@@ -914,6 +918,7 @@ namespace Monopoly5D
                 _session = guestSession;
                 _playerColors = guestColors;
                 _playerNames = guestNames;
+                _session.Renderer?.RenderCurrentState();
                 await DisposeOnlineLobbyClientAsync();
                 ResetCamera();
                 _currentSaveMode = SaveGameMetadata.OnlineGameMode;
@@ -944,6 +949,7 @@ namespace Monopoly5D
                 if (firstSnapshotHandlerAttached)
                 {
                     guestSession.MultiplayerSnapshotMetadataReceived -= HandleFirstSnapshotRestored;
+                    guestSession.MultiplayerSnapshotRestoreFailed -= HandleFirstSnapshotFailed;
                 }
             }
         }
@@ -951,6 +957,16 @@ namespace Monopoly5D
         private static string CreateJoinFailureMessage(string roomCode, Exception exception)
         {
             string message = exception.Message;
+            for (Exception? current = exception; current != null; current = current.InnerException)
+            {
+                if (current is System.Net.Http.HttpRequestException httpException
+                    && httpException.StatusCode == System.Net.HttpStatusCode.BadGateway)
+                {
+                    return $"Unable to join online room {roomCode}.\n\n"
+                        + "The selected online service returned 502 Bad Gateway. Check that both players are using the same online server mode and try again.";
+                }
+            }
+
             bool refused = message.Contains("actively refused", StringComparison.OrdinalIgnoreCase)
                 || message.Contains("connection refused", StringComparison.OrdinalIgnoreCase);
             if (refused)

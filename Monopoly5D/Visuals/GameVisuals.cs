@@ -441,7 +441,7 @@ namespace Monopoly5D
             int dimension,
             int month,
             byte playerId,
-            byte position,
+            BoardPosition position,
             int tokenIndex)
         {
             _tokenVisualsRenderer.ClearRollPreview(dimension, month, playerId, position, tokenIndex);

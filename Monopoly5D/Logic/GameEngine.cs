@@ -419,7 +419,7 @@ namespace Monopoly5D
                 token.SetJailTurns(jailTurns);
                 if (jailTurns == 0)
                 {
-                    token.GetBoard()?.ChangeMoney(token.PlayerId, -State.Spaces[token.Position].Values[2]);
+                    token.GetBoard()?.ChangeMoney(token.PlayerId, -State.Spaces[token.SpaceIndex].Values[2]);
                 }
                 return;
             }
@@ -777,11 +777,12 @@ namespace Monopoly5D
             }
 
             // Check for passing Start.
-            int loops = CountStartSpacePasses(token.Position, distance);
+            int currentSpaceIndex = token.SpaceIndex;
+            int loops = CountStartSpacePasses((byte)currentSpaceIndex, distance);
             token.GetBoard()?.ChangeMoney(token.PlayerId, GetPassStartMoneyAmount() * loops);
 
             // Move the token
-            int destination = (token.Position + distance) % State.BoardSize;
+            int destination = (currentSpaceIndex + distance) % State.BoardSize;
             if (destination < 0)
             {
                 destination += State.BoardSize;
@@ -792,7 +793,7 @@ namespace Monopoly5D
                 token.MoveTo((byte)destination);
                 if (resolveLanding)
                 {
-                    State.Spaces[token.Position].LandedOn(token, distance);
+                    State.Spaces[token.SpaceIndex].LandedOn(token, distance);
                 }
 
                 afterAdvance?.Invoke();
@@ -1186,16 +1187,22 @@ namespace Monopoly5D
             token.MoveTo(State.Definition.GetRequiredSpaceIndex(SpaceCategory.Jail));
             token.SetCanRoll(false);
             token.DoublesRolled = 0;
-            token.SetJailTurns((byte)State.Spaces[token.Position].Values[0]);
+            token.SetJailTurns((byte)State.Spaces[token.SpaceIndex].Values[0]);
             return true;
         }
 
         private void ForceMoveTokenToPosition(Token token, byte destination, byte inheritedJailTurns = 0)
         {
+            ForceMoveTokenToPosition(token, State.Definition.GetPosition(destination), inheritedJailTurns);
+        }
+
+        private void ForceMoveTokenToPosition(Token token, BoardPosition destination, byte inheritedJailTurns = 0)
+        {
             bool wasImprisoned = token.JailTurns > 0;
             token.MoveTo(destination);
+            byte destinationSpaceIndex = State.Definition.GetSpaceIndex(destination);
 
-            if (inheritedJailTurns > 0 && IsJailPosition(destination))
+            if (inheritedJailTurns > 0 && IsJailPosition(destinationSpaceIndex))
             {
                 token.DoublesRolled = 0;
                 token.SetCanRoll(false);
@@ -1203,7 +1210,7 @@ namespace Monopoly5D
                 return;
             }
 
-            if (wasImprisoned && !IsJailPosition(destination))
+            if (wasImprisoned && !IsJailPosition(destinationSpaceIndex))
             {
                 FreeTokenAfterForcedJailExit(token);
             }
@@ -1347,7 +1354,7 @@ namespace Monopoly5D
             }
 
             byte player = token.PlayerId;
-            byte position = token.Position;
+            byte position = token.SpaceIndex;
 
             if (board.Owners[position] == 255)
             {
@@ -1383,7 +1390,7 @@ namespace Monopoly5D
             }
 
             byte player = token.PlayerId;
-            byte position = token.Position;
+            byte position = token.SpaceIndex;
 
             if (board.Owners[position] == 255)
             {
@@ -1498,7 +1505,7 @@ namespace Monopoly5D
         // Handle drawing cards
         public void DrawAdvanceCard(Token token, IReadOnlyList<int> values)
         {
-            int distance = values[0] - token.Position;
+            int distance = values[0] - token.SpaceIndex;
 
             if (distance < 0)
             {

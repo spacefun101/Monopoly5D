@@ -326,7 +326,7 @@ namespace Monopoly5D
             }
             else if (board != null)
             {
-                QueueSelection(new ButtonSelectionRequest(SelectedButtonKind.Space, board, token.Position));
+                QueueSelection(new ButtonSelectionRequest(SelectedButtonKind.Space, board, token.SpaceIndex));
             }
             else
             {
@@ -529,7 +529,7 @@ namespace Monopoly5D
             }
 
             pendingRequest = board != null
-                ? new ButtonSelectionRequest(SelectedButtonKind.Space, board, token.Position)
+                ? new ButtonSelectionRequest(SelectedButtonKind.Space, board, token.SpaceIndex)
                 : null;
         }
 
@@ -632,12 +632,12 @@ namespace Monopoly5D
                 }
 
                 request = candidate.CanRoll
-                    ? new ButtonSelectionRequest(SelectedButtonKind.Token, advancedBoard, candidate.Position, candidate)
-                    : new ButtonSelectionRequest(SelectedButtonKind.Space, advancedBoard, candidate.Position);
+                    ? new ButtonSelectionRequest(SelectedButtonKind.Token, advancedBoard, candidate.SpaceIndex, candidate)
+                    : new ButtonSelectionRequest(SelectedButtonKind.Space, advancedBoard, candidate.SpaceIndex);
                 return true;
             }
 
-            request = new ButtonSelectionRequest(SelectedButtonKind.Space, advancedBoard, token.Position);
+            request = new ButtonSelectionRequest(SelectedButtonKind.Space, advancedBoard, token.SpaceIndex);
             return true;
         }
 
@@ -663,7 +663,7 @@ namespace Monopoly5D
 
             if (button.Tag is Token token)
             {
-                request = new ButtonSelectionRequest(SelectedButtonKind.Token, token.GetBoard(), token.Position, token);
+                request = new ButtonSelectionRequest(SelectedButtonKind.Token, token.GetBoard(), token.SpaceIndex, token);
                 return true;
             }
 
@@ -770,9 +770,9 @@ namespace Monopoly5D
 
             return key switch
             {
-                Key.A or Key.D or Key.W or Key.S => TryHandleSpaceSelectionKey(board, token.Position, key, shiftDown),
-                Key.Q => TrySelectSpaceButton(board, token.Position),
-                Key.E => TrySelectTokenOnSpace(board, token.Position, token),
+                Key.A or Key.D or Key.W or Key.S => TryHandleSpaceSelectionKey(board, token.SpaceIndex, key, shiftDown),
+                Key.Q => TrySelectSpaceButton(board, token.SpaceIndex),
+                Key.E => TrySelectTokenOnSpace(board, token.SpaceIndex, token),
                 _ => false
             };
         }

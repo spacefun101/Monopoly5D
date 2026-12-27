@@ -16,7 +16,7 @@ namespace Monopoly5D
             }
 
             AdvanceToPropertyWithoutLanding(token, (byte)values[0], board =>
-                ResolveChanceRailroadRent(token, board, token.Position, 2));
+                ResolveChanceRailroadRent(token, board, token.SpaceIndex, 2));
         }
 
         public void DrawAdvanceUtilityDiceRentCard(Token token, IReadOnlyList<int> values)
@@ -29,7 +29,7 @@ namespace Monopoly5D
             int diceCount = values.Count > 1 ? Math.Max(1, values[1]) : 2;
             int multiplier = values.Count > 2 ? values[2] : 20;
             AdvanceToPropertyWithoutLanding(token, (byte)values[0], board =>
-                ResolveChanceUtilityRent(token, board, token.Position, diceCount, multiplier));
+                ResolveChanceUtilityRent(token, board, token.SpaceIndex, diceCount, multiplier));
         }
 
         public void DrawStartOverCard(Token token, IReadOnlyList<int> values)
@@ -337,8 +337,8 @@ namespace Monopoly5D
                     return;
                 }
 
-                byte sourcePosition = token.Position;
-                byte targetPosition = target.Position;
+                BoardPosition sourcePosition = token.Position;
+                BoardPosition targetPosition = target.Position;
                 byte sourceJailTurns = token.JailTurns;
                 byte targetJailTurns = target.JailTurns;
                 Board originalSource = currentSource;
@@ -760,7 +760,7 @@ namespace Monopoly5D
                 int distance = direction * rolledTotal;
                 foreach (Token movingToken in board.Tokens.ToArray())
                 {
-                    ForceMoveTokenToPosition(movingToken, WrapPosition(movingToken.Position + distance));
+                    ForceMoveTokenToPosition(movingToken, WrapPosition(movingToken.SpaceIndex + distance));
                 }
             });
         }
@@ -802,11 +802,11 @@ namespace Monopoly5D
 
         public void DrawAdvanceNearestRailroadDoubleRentCard(Token token, IReadOnlyList<int> values)
         {
-            byte? destination = FindNextSpace(token.Position, static category => category == SpaceCategory.Railroad);
+            byte? destination = FindNextSpace(token.SpaceIndex, static category => category == SpaceCategory.Railroad);
             if (destination.HasValue)
             {
                 AdvanceToPropertyWithoutLanding(token, destination.Value, board =>
-                    ResolveChanceRailroadRent(token, board, token.Position, 2));
+                    ResolveChanceRailroadRent(token, board, token.SpaceIndex, 2));
             }
         }
 
@@ -814,12 +814,12 @@ namespace Monopoly5D
         {
             int diceCount = Math.Max(1, GetValue(values, 0, 3));
             int multiplier = GetValue(values, 1, 10);
-            byte? destination = FindNextSpace(token.Position, static category =>
+            byte? destination = FindNextSpace(token.SpaceIndex, static category =>
                 category is SpaceCategory.ElectricCompany or SpaceCategory.WaterWorks);
             if (destination.HasValue)
             {
                 AdvanceToPropertyWithoutLanding(token, destination.Value, board =>
-                    ResolveChanceUtilityRent(token, board, token.Position, diceCount, multiplier));
+                    ResolveChanceUtilityRent(token, board, token.SpaceIndex, diceCount, multiplier));
             }
         }
 
@@ -965,7 +965,7 @@ namespace Monopoly5D
 
         private void AdvanceToPropertyWithoutLanding(Token token, byte destination, Action<Board> afterArrive)
         {
-            int distance = destination - token.Position;
+            int distance = destination - token.SpaceIndex;
             if (distance < 0)
             {
                 distance += State.BoardSize;

@@ -12,8 +12,11 @@ namespace Monopoly5D
         public IReadOnlyList<IReadOnlyList<byte>> Blocks { get; }
         public IReadOnlyList<CardDefinition> ChanceDeck { get; }
         public IReadOnlyList<CardDefinition> CommunityChestDeck { get; }
+        public IReadOnlyList<BoardPosition> SpacePositions { get; }
+        private readonly Dictionary<BoardPosition, byte> _spaceIndexByPosition;
 
         public int BoardSize => Spaces.Count;
+        public BoardPosition StartPosition => GetPosition(StartSpaceIndex);
 
         public GameDefinition(
             string name,
@@ -38,8 +41,34 @@ namespace Monopoly5D
 
             ChanceDeck = chanceDeck == null ? [] : [.. chanceDeck];
             CommunityChestDeck = communityChestDeck == null ? [] : [.. communityChestDeck];
+            (SpacePositions, _spaceIndexByPosition) = BuildPositionMappings(Spaces);
 
             Validate();
+        }
+
+        public BoardPosition GetPosition(byte spaceIndex)
+        {
+            if (spaceIndex >= SpacePositions.Count)
+            {
+                throw new ArgumentOutOfRangeException(nameof(spaceIndex), "Space index must reference a valid space.");
+            }
+
+            return SpacePositions[spaceIndex];
+        }
+
+        public byte GetSpaceIndex(BoardPosition position)
+        {
+            if (!TryGetSpaceIndex(position, out byte spaceIndex))
+            {
+                throw new ArgumentOutOfRangeException(nameof(position), "Board position must reference a valid space.");
+            }
+
+            return spaceIndex;
+        }
+
+        public bool TryGetSpaceIndex(BoardPosition position, out byte spaceIndex)
+        {
+            return _spaceIndexByPosition.TryGetValue(position, out spaceIndex);
         }
 
         public byte GetRequiredSpaceIndex(SpaceCategory category)
@@ -86,6 +115,11 @@ namespace Monopoly5D
             if (StartSpaceIndex >= Spaces.Count)
             {
                 throw new InvalidOperationException("Start space index must reference a valid space.");
+            }
+
+            if (SpacePositions.Count != Spaces.Count)
+            {
+                throw new InvalidOperationException("Space position mapping must match the number of spaces.");
             }
 
             if (StartingMoney < 0)
@@ -139,6 +173,36 @@ namespace Monopoly5D
                     }
                 }
             }
+        }
+
+        private static (IReadOnlyList<BoardPosition> Positions, Dictionary<BoardPosition, byte> Lookup) BuildPositionMappings(
+            IReadOnlyList<SpaceDefinition> spaces)
+        {
+            if (spaces.Count > byte.MaxValue)
+            {
+                throw new InvalidOperationException("Game definition cannot contain more than 255 spaces.");
+            }
+
+            List<BoardPosition> positions = new(spaces.Count);
+            Dictionary<BoardPosition, byte> lookup = [];
+            for (int i = 0; i < spaces.Count; ++i)
+            {
+                SpaceDefinition space = spaces[i] ?? throw new InvalidOperationException($"Space definition at index {i} is null.");
+                if (space.Section < 0)
+                {
+                    throw new InvalidOperationException($"Space '{space.Name}' cannot use a negative board section.");
+                }
+
+                BoardPosition position = new(space.Section, space.PositionIndex ?? checked((byte)i));
+                if (!lookup.TryAdd(position, checked((byte)i)))
+                {
+                    throw new InvalidOperationException($"Board position {position} is assigned to more than one space.");
+                }
+
+                positions.Add(position);
+            }
+
+            return (positions, lookup);
         }
 
         private void ValidateSpaceValues(int index, SpaceDefinition space)

@@ -9,7 +9,7 @@ namespace Monopoly5D
 {
     internal static class GamePersistence
     {
-        private const int SnapshotVersion = 9;
+        private const int SnapshotVersion = 10;
 
         private static readonly JsonSerializerOptions SerializerOptions = new()
         {
@@ -78,6 +78,21 @@ namespace Monopoly5D
         {
             GameSnapshot snapshot = CreateSnapshot(session.State, metadata);
             return JsonSerializer.Serialize(snapshot, CompactSerializerOptions);
+        }
+
+        internal static object CaptureSnapshot(GameSession session, SaveGameMetadata metadata)
+        {
+            return CreateSnapshot(session.State, metadata);
+        }
+
+        internal static string SerializeCapturedSnapshot(object snapshot)
+        {
+            if (snapshot is not GameSnapshot gameSnapshot)
+            {
+                throw new InvalidDataException("Captured data was not a valid game snapshot.");
+            }
+
+            return JsonSerializer.Serialize(gameSnapshot, CompactSerializerOptions);
         }
 
         internal static GameSession LoadFromJson(string json, IProgress<double>? progress = null)
@@ -862,7 +877,7 @@ namespace Monopoly5D
         private static bool TokenMatchesSnapshot(Token token, TokenSnapshot snapshot)
         {
             return token.PlayerId == snapshot.PlayerId
-                && token.Position == snapshot.Position
+                && token.Position == ResolveTokenSnapshotPosition(snapshot, token.State)
                 && token.Month == snapshot.Month
                 && token.Dimension == snapshot.Dimension
                 && token.CanRoll == snapshot.CanRoll
@@ -916,7 +931,9 @@ namespace Monopoly5D
             return new TokenSnapshot
             {
                 PlayerId = token.PlayerId,
-                Position = token.Position,
+                Position = token.SpaceIndex,
+                PositionSection = token.Position.Section,
+                PositionIndex = token.Position.Index,
                 Month = token.Month,
                 Dimension = token.Dimension,
                 CanRoll = token.CanRoll,
@@ -933,7 +950,8 @@ namespace Monopoly5D
                 throw new InvalidDataException("Saved token contains an invalid player id.");
             }
 
-            if (snapshot.Position >= state.BoardSize)
+            BoardPosition position = ResolveTokenSnapshotPosition(snapshot, state);
+            if (!state.Definition.TryGetSpaceIndex(position, out _))
             {
                 throw new InvalidDataException("Saved token contains an invalid board position.");
             }
@@ -941,13 +959,28 @@ namespace Monopoly5D
             return new Token(
                 state,
                 snapshot.PlayerId,
-                snapshot.Position,
+                position,
                 snapshot.Month,
                 snapshot.Dimension,
                 snapshot.CanRoll,
                 snapshot.JailTurns,
                 snapshot.DoublesRolled,
                 snapshot.JailPasses);
+        }
+
+        private static BoardPosition ResolveTokenSnapshotPosition(TokenSnapshot snapshot, GameState state)
+        {
+            if (snapshot.PositionIndex.HasValue)
+            {
+                return new BoardPosition(snapshot.PositionSection ?? 0, snapshot.PositionIndex.Value);
+            }
+
+            if (snapshot.Position >= state.BoardSize)
+            {
+                throw new InvalidDataException("Saved token contains an invalid legacy board position.");
+            }
+
+            return state.Definition.GetPosition(snapshot.Position);
         }
 
         private static List<CardSnapshot> SerializeCardList(List<Card> cards)
@@ -1649,7 +1682,9 @@ namespace Monopoly5D
                 Category = definition.Category,
                 Buildable = definition.Buildable,
                 Values = [.. definition.Values],
-                EffectKind = definition.EffectKind
+                EffectKind = definition.EffectKind,
+                Section = definition.Section,
+                PositionIndex = definition.PositionIndex
             };
         }
 
@@ -1660,7 +1695,9 @@ namespace Monopoly5D
                 snapshot.Category,
                 snapshot.Buildable,
                 snapshot.Values ?? [],
-                snapshot.EffectKind);
+                snapshot.EffectKind,
+                snapshot.Section ?? 0,
+                snapshot.PositionIndex);
         }
 
         private static CardDefinitionSnapshot SerializeCardDefinition(CardDefinition definition)
@@ -2018,6 +2055,8 @@ namespace Monopoly5D
             public bool Buildable { get; set; }
             public int[]? Values { get; set; }
             public SpaceEffectKind EffectKind { get; set; }
+            public int? Section { get; set; }
+            public byte? PositionIndex { get; set; }
         }
 
         private sealed class CardDefinitionSnapshot
@@ -2056,6 +2095,8 @@ namespace Monopoly5D
         private sealed class TokenSnapshot
         {
             public byte PlayerId { get; set; }
+            public int? PositionSection { get; set; }
+            public byte? PositionIndex { get; set; }
             public byte Position { get; set; }
             public int Month { get; set; }
             public int Dimension { get; set; }

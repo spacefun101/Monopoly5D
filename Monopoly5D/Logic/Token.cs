@@ -11,7 +11,8 @@ namespace Monopoly5D
         public byte PlayerId { get; set; }
 
         // Location of the token
-        public byte Position { get; private set; }
+        public BoardPosition Position { get; private set; }
+        public byte SpaceIndex => _state.Definition.GetSpaceIndex(Position);
         public int Month { get; private set; }
         public int Dimension { get; private set; }
 
@@ -31,9 +32,15 @@ namespace Monopoly5D
 
         // Constructor
         public Token(byte player, byte position, Board board)
+            : this(player, board.State.Definition.GetPosition(position), board)
+        {
+        }
+
+        public Token(byte player, BoardPosition position, Board board)
         {
             _state = board.State;
             PlayerId = player;
+            _state.Definition.GetSpaceIndex(position);
             Position = position;
             Month = board.Month;
             Dimension = board.Dimension;
@@ -57,7 +64,7 @@ namespace Monopoly5D
         }
 
         // Constructor for loading from save data
-        internal Token(GameState state, byte playerId, byte position, int month, int dimension,
+        internal Token(GameState state, byte playerId, BoardPosition position, int month, int dimension,
             bool canRoll, byte jailTurns, byte doublesRolled, byte jailPasses)
         {
             _state = state;
@@ -97,6 +104,12 @@ namespace Monopoly5D
         // Moves the token to the specified board position
         public void MoveTo(byte position)
         {
+            MoveTo(_state.Definition.GetPosition(position));
+        }
+
+        public void MoveTo(BoardPosition position)
+        {
+            _state.Definition.GetSpaceIndex(position);
             Position = position;
             _state.NotifyTokenUpdated(this);
         }

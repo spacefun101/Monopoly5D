@@ -69,7 +69,7 @@ namespace Monopoly5D
         int Dimension,
         int Month,
         byte PlayerId,
-        byte Position,
+        BoardPosition Position,
         int TokenIndex,
         int[] Dice,
         bool PaidBail = false,
@@ -80,7 +80,7 @@ namespace Monopoly5D
         int Dimension,
         int Month,
         byte PlayerId,
-        byte Position,
+        BoardPosition Position,
         int TokenIndex,
         int Distance,
         double SpeedPixelsPerSecond);
@@ -153,7 +153,7 @@ namespace Monopoly5D
         int Dimension,
         int Month,
         byte PlayerId,
-        byte Position,
+        BoardPosition Position,
         int TokenIndex);
 
     internal sealed record MultiplayerCardReference(
