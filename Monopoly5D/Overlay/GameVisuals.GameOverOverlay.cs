@@ -122,6 +122,10 @@ namespace Monopoly5D
             {
                 _owner.SetSelectedButton(null);
                 RefreshLayout();
+                if (_owner.KeyboardSelectionNavigationEnabled && _playerButtons.Count > 0)
+                {
+                    _owner.SetSelectedButton(_playerButtons[0]);
+                }
                 _lastTickUtc = DateTime.UtcNow;
                 _timer.Start();
             }

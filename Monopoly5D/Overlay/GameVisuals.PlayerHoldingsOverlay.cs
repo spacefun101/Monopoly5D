@@ -28,6 +28,12 @@ namespace Monopoly5D
         {
             InformationOverlaySurface? surface = null;
             InformationOverlaySpec spec = new($"Timeline {board.Dimension + 1}, Month {board.Month}");
+            Timeline timeline = _state.Timelines[board.Dimension];
+            if (!timeline.Ended && timeline.Boards.Count > 0 && ReferenceEquals(timeline.Boards[^1], board) && timeline.FrozenTimer > 0)
+            {
+                int monthsRemaining = (timeline.FrozenTimer + Math.Max(1, (int)_state.NPlayers) - 1) / Math.Max(1, (int)_state.NPlayers);
+                spec.Add(new InformationTextOverlayItem($"Frozen: {monthsRemaining} months remaining"));
+            }
             bool addedPlayerSection = false;
 
             for (byte playerId = 0; playerId < _state.NPlayers; ++playerId)
@@ -150,6 +156,12 @@ namespace Monopoly5D
             }
 
             Brush playerBorder = GetHoldingsPlayerBrush(playerId);
+            int boardWealth = board.GetNetWorths()[playerId];
+            items.Add(new InformationTextOverlayItem($"Board Wealth: {FormatMoney(boardWealth)}")
+            {
+                FontSize = CapitalFontSize,
+                LineHeight = CapitalLineHeight
+            });
             items.Add(new InformationTextOverlayItem($"Capital: {FormatMoney(board.Money[playerId])}")
             {
                 FontSize = CapitalFontSize,
@@ -186,7 +198,7 @@ namespace Monopoly5D
                 });
             }
 
-            if (board.Tokens.Any(token => token.PlayerId == playerId))
+            if (board.Tokens.Concat(board.FutureTokens).Any(token => token.PlayerId == playerId))
             {
                 items.Add(new InformationSectionOverlayItem("Tokens",
                 [
@@ -293,7 +305,7 @@ namespace Monopoly5D
             double y = 0.0;
             bool hasAny = false;
 
-            foreach (Token token in board.Tokens.Where(token => token.PlayerId == playerId))
+            foreach (Token token in board.Tokens.Concat(board.FutureTokens).Where(token => token.PlayerId == playerId))
             {
                 if (hasAny && x > 0.0 && x + TokenItemWidth > ContentWidth)
                 {
@@ -301,7 +313,7 @@ namespace Monopoly5D
                     y += TokenItemHeight + TokenRowGap;
                 }
 
-                FrameworkElement visual = CreateTokenHoldingVisual(board, token, surfaceProvider);
+                FrameworkElement visual = CreateTokenHoldingVisual(board, token, surfaceProvider, board.FutureTokens.Contains(token));
                 Canvas.SetLeft(visual, x);
                 Canvas.SetTop(visual, y);
                 canvas.Children.Add(visual);
@@ -660,7 +672,7 @@ namespace Monopoly5D
             return brush;
         }
 
-        private FrameworkElement CreateTokenHoldingVisual(Board board, Token token, Func<InformationOverlaySurface?>? surfaceProvider)
+        private FrameworkElement CreateTokenHoldingVisual(Board board, Token token, Func<InformationOverlaySurface?>? surfaceProvider, bool isFuture)
         {
             Grid root = new()
             {
@@ -688,6 +700,11 @@ namespace Monopoly5D
             };
             tokenButton.Clicked += _ =>
             {
+                if (isFuture)
+                {
+                    return;
+                }
+
                 surfaceProvider?.Invoke()?.Close(UiOverlayCloseReason.Programmatic);
                 FocusTokenFromHoldings(board, token);
             };
@@ -697,7 +714,7 @@ namespace Monopoly5D
             Grid.SetColumn(buttonVisual, 0);
             root.Children.Add(buttonVisual);
 
-            string info = GetTokenHoldingsInfo(token);
+            string info = GetTokenHoldingsInfo(token, isFuture);
             if (!string.IsNullOrWhiteSpace(info))
             {
                 TextBlock infoText = new()
@@ -705,7 +722,7 @@ namespace Monopoly5D
                     Text = info,
                     FontFamily = new FontFamily("Segoe UI"),
                     FontSize = TokenInfoFontSize,
-                    LineHeight = TokenInfoLineHeight,
+                    LineHeight = Math.Min(TokenInfoLineHeight, TokenItemHeight / Math.Max(1, info.Split('\n').Length)),
                     Foreground = LogoWhite[2],
                     TextWrapping = TextWrapping.Wrap,
                     VerticalAlignment = VerticalAlignment.Center,
@@ -921,18 +938,23 @@ namespace Monopoly5D
             return IsStreetCategory(category) || IsSharedPropertyCategory(category);
         }
 
-        private static string GetTokenHoldingsInfo(Token token)
+        private static string GetTokenHoldingsInfo(Token token, bool isFuture)
         {
             List<string> lines = [];
             if (token.CanRoll)
             {
-                lines.Add("Can Roll");
+                lines.Add("Active");
+            }
+
+            if (isFuture)
+            {
+                lines.Add($"Future: Month {token.Month}");
             }
 
             if (token.JailTurns > 0)
             {
                 lines.Add("Imprisoned");
-                lines.Add($"Turns Left: {token.JailTurns}");
+                lines.Add($"Months Left: {token.JailTurns}");
             }
 
             if (token.DoublesRolled > 0)
@@ -943,6 +965,11 @@ namespace Monopoly5D
             if (token.JailPasses > 0)
             {
                 lines.Add($"Passes: {token.JailPasses}");
+            }
+
+            if (token.DNASpliced)
+            {
+                lines.Add("DNA Spliced");
             }
 
             return string.Join(Environment.NewLine, lines);

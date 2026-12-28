@@ -371,6 +371,7 @@ namespace Monopoly5D
         // Handles bankruptcy for a player on this board
         public void Bankrupt(byte playerId)
         {
+            if (State.IsGameEnded) return;
             for (int i = 0; i < Tokens.Count; ++i)
             {
                 if (Tokens[i].PlayerId == playerId)
@@ -407,6 +408,7 @@ namespace Monopoly5D
         // Changes the money of a player on this board
         public void ChangeMoney(byte playerId, int amount)
         {
+            if (State.IsGameEnded) return;
             if (Bankruptcies[playerId])
                 return;
             Money[playerId] += amount;
@@ -416,6 +418,7 @@ namespace Monopoly5D
         // Sets the money of a player on this board
         public void SetMoney(byte playerId, int amount)
         {
+            if (State.IsGameEnded) return;
             if (Bankruptcies[playerId])
             {
                 Money[playerId] = 0;
@@ -430,6 +433,7 @@ namespace Monopoly5D
         // Adds a card to a player's hand on this board
         public void AddCard(byte playerId, Card card)
         {
+            if (State.IsGameEnded) return;
             if (Bankruptcies[playerId])
                 return;
             Cards[playerId].Add(card);
@@ -439,6 +443,7 @@ namespace Monopoly5D
         // Removes a card from a player's hand on this board
         public void RemoveCard(byte playerId, Card card)
         {
+            if (State.IsGameEnded) return;
             Cards[playerId].Remove(card);
             State.NotifyCardsChanged(this, playerId);
         }
@@ -446,6 +451,7 @@ namespace Monopoly5D
         // Clears all cards from a player's hand on this board
         public void ClearCards(byte playerId)
         {
+            if (State.IsGameEnded) return;
             Cards[playerId].Clear();
             State.NotifyCardsChanged(this, playerId);
         }
@@ -453,6 +459,7 @@ namespace Monopoly5D
         // Sets the owner of a property on this board
         public void SetOwner(byte spaceIndex, byte playerId)
         {
+            if (State.IsGameEnded) return;
             Owners[spaceIndex] = playerId;
             RefreshBlockPropertyValues(spaceIndex);
             State.NotifyPropertyChanged(this, spaceIndex);
@@ -461,6 +468,7 @@ namespace Monopoly5D
         // Sets the house count of a property on this board
         public void SetHouses(byte spaceIndex, byte houseCount)
         {
+            if (State.IsGameEnded) return;
             if ((houseCount <= 7 && State.Spaces[spaceIndex].Buildable) || houseCount <= 1)
             {
                 PropertyValues[spaceIndex] = houseCount;
@@ -472,6 +480,7 @@ namespace Monopoly5D
         // Adds a house to a property on this board
         public void AddHouse(byte spaceIndex)
         {
+            if (State.IsGameEnded) return;
             if (!CanBuildHouse(spaceIndex))
             {
                 return;
@@ -485,6 +494,7 @@ namespace Monopoly5D
         // Removes a house from a property on this board
         public void RemoveHouse(byte spaceIndex)
         {
+            if (State.IsGameEnded) return;
             if (!CanRemoveHouse(spaceIndex))
             {
                 return;
@@ -497,6 +507,7 @@ namespace Monopoly5D
 
         public void UpgradeBlock(byte spaceIndex)
         {
+            if (State.IsGameEnded) return;
             RefreshBlockPropertyValues(spaceIndex);
             if (!CanUpgradeBlock(spaceIndex))
             {
@@ -517,6 +528,7 @@ namespace Monopoly5D
 
         public void DowngradeBlock(byte spaceIndex)
         {
+            if (State.IsGameEnded) return;
             RefreshBlockPropertyValues(spaceIndex);
             if (!CanDowngradeBlock(spaceIndex))
             {

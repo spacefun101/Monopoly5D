@@ -196,8 +196,6 @@ namespace Monopoly5D
             private readonly List<byte> _bankChoices = [];
             private readonly List<byte> _propertyChoices = [];
             private readonly List<Token> _tokenChoices = [];
-            private bool _previousScreenUiHitTesting;
-            private Visibility _previousScreenUiVisibility;
             private bool _previousWorldButtonHitTesting;
             private bool _previousTokenButtonHitTesting;
             private ChoiceMode _mode;
@@ -471,9 +469,6 @@ namespace Monopoly5D
                     _closeButton = null;
 
                     MainWindow mainWindow = _owner._mainWindow;
-                    Visibility screenUiVisibility = _previousScreenUiVisibility;
-                    bool screenUiHitTesting = _previousScreenUiHitTesting;
-
                     mainWindow.WorldChoiceCanvas.Children.Clear();
                     mainWindow.WorldChoiceCanvas.IsHitTestVisible = false;
                     mainWindow.WorldButtonCanvas.IsHitTestVisible = _previousWorldButtonHitTesting;
@@ -487,9 +482,15 @@ namespace Monopoly5D
                                 return;
                             }
 
-                            mainWindow.ScreenUi.Visibility = screenUiVisibility;
-                            mainWindow.ScreenUi.IsHitTestVisible = screenUiHitTesting;
+                            if (_owner._engine?.HasPendingEffectResolution == true)
+                            {
+                                _owner.WaitForChoiceSequence();
+                                return;
+                            }
+
+                            mainWindow.ScreenUi.IsHitTestVisible = true;
                             _owner.RebuildDeferredScreenHudAfterOverlayClose(UiOverlayCloseReason.Programmatic);
+                            _owner.RefreshHudVisibility();
                         }),
                         DispatcherPriority.Background);
                 }
@@ -511,8 +512,6 @@ namespace Monopoly5D
                 RenderOptions.SetBitmapScalingMode(mainWindow.Viewport, BitmapScalingMode.HighQuality);
                 mainWindow.Viewport.CacheMode = null;
 
-                _previousScreenUiVisibility = mainWindow.ScreenUi.Visibility;
-                _previousScreenUiHitTesting = mainWindow.ScreenUi.IsHitTestVisible;
                 _previousWorldButtonHitTesting = mainWindow.WorldButtonCanvas.IsHitTestVisible;
                 _previousTokenButtonHitTesting = mainWindow.TokenButtonCanvas.IsHitTestVisible;
 

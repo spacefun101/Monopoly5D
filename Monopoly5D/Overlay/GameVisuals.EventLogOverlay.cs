@@ -203,7 +203,8 @@ namespace Monopoly5D
 
             byte spaceIndex = target.SpaceIndex.Value;
             byte hostPlayerId = target.PlayerId.Value;
-            if (spaceIndex >= _state.Spaces.Length || !_engine.CanAuctionProperty(board, spaceIndex))
+            if (spaceIndex >= _state.Spaces.Length || !_engine.CanAuctionProperty(board, spaceIndex)
+                || !HasLiveAuction(board, spaceIndex, hostPlayerId))
             {
                 return false;
             }
@@ -221,7 +222,8 @@ namespace Monopoly5D
                 participants,
                 allowParticipation: false,
                 allowUserClose: true,
-                trackAsActiveAuction: !IsMultiplayerHost);
+                trackAsActiveAuction: false,
+                observeActiveAuction: true);
             return true;
         }
 

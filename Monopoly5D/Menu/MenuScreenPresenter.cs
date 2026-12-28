@@ -76,7 +76,6 @@ namespace Monopoly5D
         private static Brush TimelineArrowBlue = CreateSolidBrush(74, 136, 226);
         private static Brush PlaceholderGray = CreateSolidBrush(190, 190, 190);
         private static Brush TextWhite = CreateSolidBrush(255, 255, 255);
-        private static Brush ScrollThumbGray = CreateSolidBrush(82, 82, 82);
         private static Brush CheckGreen = CreateSolidBrush(44, 255, 0);
         private static Brush SetupControlWhite = CreateSolidBrush(250, 250, 250);
         private static Brush[] OnlineGreen = CreateBrushes((17, 176, 12), (35, 230, 18), (144, 255, 135));
@@ -128,8 +127,6 @@ namespace Monopoly5D
         private readonly Action _showSettings;
         private readonly Action<LocalGameSetupOptions> _startLocalGame;
         private readonly Func<string, Task<OnlineJoinResult>> _joinOnlineGame;
-        private readonly Func<Task<IReadOnlyList<OnlineRunningGameSnapshot>>> _findExistingOnlineGames;
-        private readonly Action<OnlineRunningGameSnapshot> _joinExistingOnlineGame;
         private readonly Action<OnlineLobbySnapshot, string?> _onlineLobbyChanged;
         private readonly Action<OnlineLobbySnapshot> _onlineLobbyLeft;
         private readonly Action _loadGame;
@@ -162,14 +159,11 @@ namespace Monopoly5D
         private GameButton? _onlineRoomCopyButton;
         private GameButton? _joinCodeToggleButton;
         private GameButton? _joinButton;
-        private GameButton? _joinExistingButton;
         private GameButton? _joinExitButton;
         private Border? _addPlayerSelectionBorder;
         private TextBlock? _onlineRoomCodeText;
         private TextBox? _joinCodeTextBox;
         private PasswordBox? _joinCodePasswordBox;
-        private ScrollViewer? _joinExistingScrollViewer;
-        private Border? _joinExistingScrollThumb;
         private int _selectedPlayerIndex;
         private MenuScreenKind _screenKind;
         private SetupMode _setupMode = SetupMode.Local;
@@ -197,8 +191,6 @@ namespace Monopoly5D
             Action showSettings,
             Action<LocalGameSetupOptions> startLocalGame,
             Func<string, Task<OnlineJoinResult>> joinOnlineGame,
-            Func<Task<IReadOnlyList<OnlineRunningGameSnapshot>>> findExistingOnlineGames,
-            Action<OnlineRunningGameSnapshot> joinExistingOnlineGame,
             Action<OnlineLobbySnapshot, string?> onlineLobbyChanged,
             Action<OnlineLobbySnapshot> onlineLobbyLeft,
             Action loadGame,
@@ -210,8 +202,6 @@ namespace Monopoly5D
             _showSettings = showSettings;
             _startLocalGame = startLocalGame;
             _joinOnlineGame = joinOnlineGame;
-            _findExistingOnlineGames = findExistingOnlineGames;
-            _joinExistingOnlineGame = joinExistingOnlineGame;
             _onlineLobbyChanged = onlineLobbyChanged;
             _onlineLobbyLeft = onlineLobbyLeft;
             _loadGame = loadGame;
@@ -592,10 +582,6 @@ namespace Monopoly5D
             _joinButton.Clicked += _ => TryJoinEnteredRoom();
             PlaceButton(canvas, _joinButton, JoinButtonLeft, JoinSmallButtonTop);
 
-            _joinExistingButton = CreateRoundedButton("Join existing game", TransparentButton, JoinExistingButtonWidth, JoinExistingButtonHeight, JoinExistingButtonFontSize, JoinSmallButtonRadius, BorderWhite, TextWhite);
-            _joinExistingButton.Clicked += _ => ShowJoinExistingGameScreen();
-            PlaceButton(canvas, _joinExistingButton, JoinExistingButtonLeft, JoinExistingButtonTop);
-
             _joinExitButton = CreateOverlayStyleCloseButton();
             _joinExitButton.Clicked += _ => ShowTitleScreen();
             PlaceButton(canvas, _joinExitButton, JoinExitButtonLeft, JoinExitButtonTop);
@@ -638,10 +624,10 @@ namespace Monopoly5D
                 [("Ok", ShowJoinOnlineGameScreen)]);
         }
 
-        public void ShowClaimAbandonedPlayerScreen(
+        public void ShowPlayerSelectionScreen(
             OnlineRunningGameSnapshot runningGame,
-            IReadOnlyList<int> claimableSlots,
-            Action<OnlineRunningGameSnapshot, int> claimSlot)
+            IReadOnlyList<int> availableSlots,
+            Action<OnlineRunningGameSnapshot, int> selectPlayer)
         {
             RefreshMenuThemeBrushes();
             ClearVisuals();
@@ -666,7 +652,7 @@ namespace Monopoly5D
 
             TextBlock message = new()
             {
-                Text = "Several abandoned player slots are available. Choose one to claim.",
+                Text = "Choose which player you want to join.",
                 FontFamily = TextFontFamily,
                 FontSize = 32.0,
                 Foreground = TextWhite,
@@ -679,17 +665,17 @@ namespace Monopoly5D
             Canvas.SetTop(message, 265.0);
             canvas.Children.Add(message);
 
-            bool compactRows = claimableSlots.Count > 6;
+            bool compactRows = availableSlots.Count > 6;
             double buttonWidth = 560.0;
             double buttonHeight = compactRows ? 54.0 : 66.0;
             double buttonFontSize = compactRows ? 24.0 : 30.0;
             double gap = compactRows ? 9.0 : 14.0;
-            double totalHeight = claimableSlots.Count * buttonHeight + Math.Max(0, claimableSlots.Count - 1) * gap;
+            double totalHeight = availableSlots.Count * buttonHeight + Math.Max(0, availableSlots.Count - 1) * gap;
             double top = Math.Max(335.0, (DesignHeight - totalHeight) / 2.0);
             double left = (DesignWidth - buttonWidth) / 2.0;
-            for (int i = 0; i < claimableSlots.Count; ++i)
+            for (int i = 0; i < availableSlots.Count; ++i)
             {
-                int slotIndex = claimableSlots[i];
+                int slotIndex = availableSlots[i];
                 if (slotIndex < 0 || slotIndex >= runningGame.Slots.Count)
                 {
                     continue;
@@ -706,7 +692,7 @@ namespace Monopoly5D
                     JoinSmallButtonRadius,
                     BorderWhite,
                     TextWhite);
-                button.Clicked += _ => claimSlot(runningGame, slotIndex);
+                button.Clicked += _ => selectPlayer(runningGame, slotIndex);
                 _buttons.Add(button);
                 _titleNavigationButtons.Add(button);
                 PlaceButton(canvas, button, left, top + i * (buttonHeight + gap));
@@ -2135,14 +2121,11 @@ namespace Monopoly5D
             _onlineRoomCopyButton = null;
             _joinCodeToggleButton = null;
             _joinButton = null;
-            _joinExistingButton = null;
             _joinExitButton = null;
             _addPlayerSelectionBorder = null;
             _onlineRoomCodeText = null;
             _joinCodeTextBox = null;
             _joinCodePasswordBox = null;
-            _joinExistingScrollViewer = null;
-            _joinExistingScrollThumb = null;
             _selectedMenuTargetId = null;
             _mainWindow.ScreenUi.Children.Clear();
         }
@@ -2198,7 +2181,6 @@ namespace Monopoly5D
 
                 AddButtonTarget(targets, "join:show", _joinCodeToggleButton);
                 AddButtonTarget(targets, "join:join", _joinButton);
-                AddButtonTarget(targets, "join:existing", _joinExistingButton);
                 AddButtonTarget(targets, "join:exit", _joinExitButton);
                 return targets;
             }
@@ -2520,10 +2502,6 @@ namespace Monopoly5D
             _selectedMenuButton = button;
             button.IsSelected = true;
             button.Refresh();
-            if (_joinExistingScrollViewer != null)
-            {
-                button.Visual.BringIntoView();
-            }
         }
 
         private void ClearSelectedMenuButton()
@@ -3112,285 +3090,6 @@ namespace Monopoly5D
             RenderSetupScreen();
         }
 
-        private async void ShowJoinExistingGameScreen()
-        {
-            ShowJoinExistingSearchScreen();
-            IReadOnlyList<OnlineRunningGameSnapshot> games;
-            try
-            {
-                games = await _findExistingOnlineGames();
-            }
-            catch
-            {
-                ShowJoinResultMessage("Search Failed", "Unable to search for in-progress online games.", [("Ok", ShowJoinOnlineGameScreen)]);
-                return;
-            }
-
-            if (_disposed)
-            {
-                return;
-            }
-
-            if (games.Count == 0)
-            {
-                ShowJoinResultMessage("No Active Games", "No in-progress online games were found for this device.", [("Ok", ShowJoinOnlineGameScreen)]);
-                return;
-            }
-
-            ShowJoinExistingGameList(games);
-        }
-
-        private void ShowJoinExistingSearchScreen()
-        {
-            ShowJoinResultMessage("Searching", "Looking for active online games you can rejoin...", [("Cancel", ShowJoinOnlineGameScreen)]);
-        }
-
-        private void ShowJoinExistingGameList(IReadOnlyList<OnlineRunningGameSnapshot> games)
-        {
-            RefreshMenuThemeBrushes();
-            ClearVisuals();
-            _screenKind = MenuScreenKind.Message;
-
-            Grid root = CreateRoot();
-            Canvas canvas = CreateDesignCanvas();
-
-            TextBlock title = CreateText(
-                "Join\nExisting\nGame",
-                JoinExistingTitleFontSize,
-                FontWeights.Bold,
-                TextWhite,
-                0.0,
-                JoinExistingTitleTop);
-            title.Width = JoinExistingLeftWidth;
-            title.LineHeight = JoinExistingTitleLineHeight;
-            title.TextAlignment = TextAlignment.Center;
-            canvas.Children.Add(title);
-
-            TextBlock instructions = CreateText(
-                "Choose an active\nonline game to\nrejoin.\n\nClick the large x\nto cancel.",
-                JoinExistingInstructionsFontSize,
-                FontWeights.Normal,
-                TextWhite,
-                JoinExistingInstructionsLeft,
-                JoinExistingInstructionsTop);
-            instructions.Width = JoinExistingInstructionsWidth;
-            instructions.LineHeight = JoinExistingInstructionsLineHeight;
-            instructions.TextWrapping = TextWrapping.Wrap;
-            canvas.Children.Add(instructions);
-
-            GameButton cancelButton = CreateJoinExistingCancelButton();
-            cancelButton.Clicked += _ => ShowJoinOnlineGameScreen();
-            PlaceButton(canvas, cancelButton, JoinExistingCancelLeft, JoinExistingCancelTop);
-
-            double viewportHeight = JoinExistingVisibleRows * JoinExistingRowHeight
-                + (JoinExistingVisibleRows - 1) * JoinExistingRowGap;
-            double contentHeight = Math.Max(
-                viewportHeight,
-                games.Count * JoinExistingRowHeight + Math.Max(0, games.Count - 1) * JoinExistingRowGap);
-            Canvas rowCanvas = new()
-            {
-                Width = JoinExistingRowWidth,
-                Height = contentHeight,
-                Background = Brushes.Transparent
-            };
-
-            _joinExistingScrollViewer = new ScrollViewer
-            {
-                Width = JoinExistingRowWidth,
-                Height = viewportHeight,
-                Content = rowCanvas,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
-                Background = Brushes.Transparent,
-                ClipToBounds = true
-            };
-            _joinExistingScrollViewer.ScrollChanged += (_, _) => UpdateJoinExistingScrollThumb();
-            _joinExistingScrollViewer.Loaded += (_, _) => UpdateJoinExistingScrollThumb();
-            _joinExistingScrollViewer.PreviewMouseWheel += (_, e) =>
-            {
-                _joinExistingScrollViewer.ScrollToVerticalOffset(
-                    _joinExistingScrollViewer.VerticalOffset - Math.Sign(e.Delta) * JoinExistingScrollWheelAmount);
-                e.Handled = true;
-            };
-            Canvas.SetLeft(_joinExistingScrollViewer, JoinExistingListLeft);
-            Canvas.SetTop(_joinExistingScrollViewer, JoinExistingListTop);
-            canvas.Children.Add(_joinExistingScrollViewer);
-
-            for (int i = 0; i < games.Count; ++i)
-            {
-                OnlineRunningGameSnapshot game = games[i];
-                double top = i * (JoinExistingRowHeight + JoinExistingRowGap);
-                AddJoinExistingGameRow(rowCanvas, game, top);
-            }
-
-            _titleNavigationButtons.Add(cancelButton);
-
-            _joinExistingScrollThumb = CreateJoinExistingScrollThumb();
-            Canvas.SetLeft(_joinExistingScrollThumb, JoinExistingListLeft + JoinExistingRowWidth + JoinExistingScrollGap);
-            Canvas.SetTop(_joinExistingScrollThumb, JoinExistingListTop);
-            canvas.Children.Add(_joinExistingScrollThumb);
-            RegisterJoinExistingScrollbarDrag(canvas);
-            UpdateJoinExistingScrollThumb();
-
-            AddCanvasToRoot(root, canvas);
-            _mainWindow.ScreenUi.Children.Clear();
-            _mainWindow.ScreenUi.Visibility = Visibility.Visible;
-            _mainWindow.ScreenUi.IsHitTestVisible = true;
-            _mainWindow.ScreenUi.Children.Add(root);
-            _root = root;
-            SelectFirstMenuTarget();
-        }
-
-        private void AddJoinExistingGameRow(Canvas rowCanvas, OnlineRunningGameSnapshot game, double top)
-        {
-            bool unnamed = string.IsNullOrWhiteSpace(game.SaveName);
-            Rectangle shape = new()
-            {
-                Width = JoinExistingRowWidth,
-                Height = JoinExistingRowHeight,
-                RadiusX = JoinExistingRowCornerRadius,
-                RadiusY = JoinExistingRowCornerRadius,
-                Stroke = BorderWhite,
-                StrokeThickness = JoinExistingRowBorderThickness,
-                SnapsToDevicePixels = true
-            };
-
-            GameButton rowButton = new(shape, TransparentButton);
-            rowButton.Clicked += _ => _joinExistingOnlineGame(game);
-            _buttons.Add(rowButton);
-            _titleNavigationButtons.Add(rowButton);
-            PlaceButton(rowCanvas, rowButton, 0.0, top);
-
-            TextBlock name = CreateText(
-                GetRunningGameName(game),
-                unnamed ? SaveLoadScreenLayout.EmptySlotNameFontSize : SaveLoadScreenLayout.SlotNameFontSize,
-                FontWeights.Normal,
-                unnamed ? PlaceholderGray : TextWhite,
-                SaveLoadScreenLayout.SlotNameHorizontalMargin,
-                top + (JoinExistingRowHeight - SaveLoadScreenLayout.SlotNameFontSize * 1.25) / 2.0);
-            name.Width = JoinExistingNameColumnWidth - 2.0 * SaveLoadScreenLayout.SlotNameHorizontalMargin;
-            name.FontStyle = unnamed ? FontStyles.Italic : FontStyles.Normal;
-            name.TextTrimming = TextTrimming.CharacterEllipsis;
-            name.TextDecorations = TextDecorations.Underline;
-            rowCanvas.Children.Add(name);
-
-            FrameworkElement roster = CreateRunningGameRosterVisual(game);
-            Canvas.SetLeft(roster, JoinExistingNameColumnWidth);
-            Canvas.SetTop(roster, top);
-            rowCanvas.Children.Add(roster);
-
-            TextBlock detail = CreateText(
-                $"Online\n{FormatRunningGameUpdated(game.UpdatedUtc)}",
-                SaveLoadScreenLayout.SlotInfoFontSize,
-                FontWeights.SemiBold,
-                TextWhite,
-                JoinExistingNameColumnWidth + JoinExistingPlayersColumnWidth,
-                top + (JoinExistingRowHeight - 2.0 * SaveLoadScreenLayout.SlotInfoLineHeight) / 2.0);
-            detail.Width = JoinExistingInfoColumnWidth - SaveLoadScreenLayout.SlotInfoRightMargin;
-            detail.LineHeight = SaveLoadScreenLayout.SlotInfoLineHeight;
-            rowCanvas.Children.Add(detail);
-        }
-
-        private GameButton CreateJoinExistingCancelButton()
-        {
-            Ellipse shape = new()
-            {
-                Width = JoinExistingCancelSize,
-                Height = JoinExistingCancelSize,
-                Stroke = BorderWhite,
-                StrokeThickness = JoinExistingCancelStrokeThickness,
-                SnapsToDevicePixels = true
-            };
-
-            TextBlock label = new()
-            {
-                Text = "\u00D7",
-                FontFamily = SymbolFontFamily,
-                FontSize = JoinExistingCancelGlyphFontSize,
-                FontWeight = FontWeights.Bold,
-                Foreground = TextWhite,
-                Margin = new Thickness(0.0, JoinExistingCancelGlyphTopNudge, 0.0, 0.0)
-            };
-            GameVisualDrawingHelpers.CenterText(label, JoinExistingCancelSize, JoinExistingCancelSize);
-
-            GameButton button = new(shape, OverlayCloseButton, [label]);
-            _buttons.Add(button);
-            return button;
-        }
-
-        private static Canvas CreateRunningGameRosterVisual(OnlineRunningGameSnapshot game)
-        {
-            Canvas canvas = new()
-            {
-                Width = JoinExistingPlayersColumnWidth,
-                Height = JoinExistingRowHeight,
-                IsHitTestVisible = false
-            };
-
-            List<(OnlineLobbySlotSnapshot Slot, int Index)> assignedSlots =
-            [
-                .. game.Slots
-                    .Select(static (slot, index) => (Slot: slot, Index: index))
-                    .Where(static entry => entry.Slot.IsAssigned)
-            ];
-
-            if (assignedSlots.Count == 0)
-            {
-                TextBlock empty = new()
-                {
-                    Text = "No roster available",
-                    FontFamily = TextFontFamily,
-                    FontSize = SaveLoadScreenLayout.SlotPlayerNameFontSize,
-                    FontStyle = FontStyles.Italic,
-                    Foreground = PlaceholderGray,
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                    Width = canvas.Width
-                };
-                Canvas.SetTop(empty, JoinExistingEmptyRosterTop);
-                canvas.Children.Add(empty);
-                return canvas;
-            }
-
-            int perColumn = assignedSlots.Count <= SaveLoadScreenLayout.SlotPlayerSingleColumnMaxCount
-                ? assignedSlots.Count
-                : SaveLoadScreenLayout.SlotPlayerSingleColumnMaxCount;
-            for (int i = 0; i < assignedSlots.Count; ++i)
-            {
-                (OnlineLobbySlotSnapshot slot, int index) = assignedSlots[i];
-                int column = assignedSlots.Count <= SaveLoadScreenLayout.SlotPlayerSingleColumnMaxCount ? 0 : i / perColumn;
-                int row = assignedSlots.Count <= SaveLoadScreenLayout.SlotPlayerSingleColumnMaxCount ? i : i % perColumn;
-                double x = column * SaveLoadScreenLayout.SlotPlayerListColumnGap;
-                double y = SaveLoadScreenLayout.SlotPlayerListTop + row * SaveLoadScreenLayout.SlotPlayerListRowGap;
-
-                Ellipse dot = new()
-                {
-                    Width = SaveLoadScreenLayout.SlotPlayerDotSize,
-                    Height = SaveLoadScreenLayout.SlotPlayerDotSize,
-                    Stroke = BorderWhite,
-                    StrokeThickness = SaveLoadScreenLayout.SlotPlayerDotStrokeThickness,
-                    Fill = GetRunningGamePlayerBrush(slot.ColorIndex)
-                };
-                Canvas.SetLeft(dot, x);
-                Canvas.SetTop(dot, y + SaveLoadScreenLayout.SlotPlayerDotTopNudge);
-                canvas.Children.Add(dot);
-
-                TextBlock name = new()
-                {
-                    Text = string.IsNullOrWhiteSpace(slot.Name) ? $"Player{index + 1}" : slot.Name.Trim(),
-                    FontFamily = TextFontFamily,
-                    FontSize = SaveLoadScreenLayout.SlotPlayerNameFontSize,
-                    Foreground = TextWhite,
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                    Width = SaveLoadScreenLayout.SlotPlayerNameWidth
-                };
-                Canvas.SetLeft(name, x + SaveLoadScreenLayout.SlotPlayerNameLeftGap);
-                Canvas.SetTop(name, y);
-                canvas.Children.Add(name);
-            }
-
-            return canvas;
-        }
-
         private static Brush GetRunningGamePlayerBrush(byte? colorIndex)
         {
             if (colorIndex.HasValue && colorIndex.Value < PlayerBrushes.Length)
@@ -3399,104 +3098,6 @@ namespace Monopoly5D
             }
 
             return BankruptcyGray[1];
-        }
-
-        private static Border CreateJoinExistingScrollThumb()
-        {
-            return new Border
-            {
-                Width = JoinExistingScrollThumbWidth,
-                Background = ScrollThumbGray,
-                CornerRadius = new CornerRadius(JoinExistingScrollThumbCornerRadius),
-                Visibility = Visibility.Collapsed
-            };
-        }
-
-        private void RegisterJoinExistingScrollbarDrag(Canvas canvas)
-        {
-            if (_joinExistingScrollViewer == null || _joinExistingScrollThumb == null)
-            {
-                return;
-            }
-
-            bool dragging = false;
-            double dragStartY = 0.0;
-            double dragStartOffset = 0.0;
-            _joinExistingScrollThumb.MouseLeftButtonDown += (_, e) =>
-            {
-                dragging = true;
-                dragStartY = e.GetPosition(canvas).Y;
-                dragStartOffset = _joinExistingScrollViewer.VerticalOffset;
-                _joinExistingScrollThumb.CaptureMouse();
-                e.Handled = true;
-            };
-            _joinExistingScrollThumb.MouseMove += (_, e) =>
-            {
-                if (!dragging)
-                {
-                    return;
-                }
-
-                double scrollableHeight = Math.Max(0.0, _joinExistingScrollViewer.ExtentHeight - _joinExistingScrollViewer.ViewportHeight);
-                double trackTravel = Math.Max(1.0, _joinExistingScrollViewer.Height - _joinExistingScrollThumb.ActualHeight);
-                double deltaY = e.GetPosition(canvas).Y - dragStartY;
-                _joinExistingScrollViewer.ScrollToVerticalOffset(dragStartOffset + deltaY / trackTravel * scrollableHeight);
-                e.Handled = true;
-            };
-            _joinExistingScrollThumb.MouseLeftButtonUp += (_, e) =>
-            {
-                dragging = false;
-                _joinExistingScrollThumb.ReleaseMouseCapture();
-                e.Handled = true;
-            };
-        }
-
-        private void UpdateJoinExistingScrollThumb()
-        {
-            if (_joinExistingScrollViewer == null || _joinExistingScrollThumb == null)
-            {
-                return;
-            }
-
-            double scrollableHeight = Math.Max(0.0, _joinExistingScrollViewer.ExtentHeight - _joinExistingScrollViewer.ViewportHeight);
-            if (scrollableHeight <= 0.0)
-            {
-                _joinExistingScrollThumb.Visibility = Visibility.Collapsed;
-                return;
-            }
-
-            double trackHeight = _joinExistingScrollViewer.Height;
-            double thumbHeight = Math.Max(
-                JoinExistingScrollThumbMinHeight,
-                trackHeight * _joinExistingScrollViewer.ViewportHeight / Math.Max(_joinExistingScrollViewer.ExtentHeight, 1.0));
-            double thumbTravel = Math.Max(0.0, trackHeight - thumbHeight);
-            double thumbTop = JoinExistingListTop + _joinExistingScrollViewer.VerticalOffset / scrollableHeight * thumbTravel;
-
-            _joinExistingScrollThumb.Height = thumbHeight;
-            Canvas.SetTop(_joinExistingScrollThumb, thumbTop);
-            _joinExistingScrollThumb.Visibility = Visibility.Visible;
-        }
-
-        private static string GetRunningGameName(OnlineRunningGameSnapshot game)
-        {
-            return string.IsNullOrWhiteSpace(game.SaveName) ? "Unnamed Game" : game.SaveName.Trim();
-        }
-
-        private static string FormatRunningGameRoster(OnlineRunningGameSnapshot game)
-        {
-            string[] names =
-            [
-                .. game.Slots
-                    .Where(static slot => slot.IsAssigned)
-                    .Select(static (slot, index) => string.IsNullOrWhiteSpace(slot.Name) ? $"Player{index + 1}" : slot.Name.Trim())
-            ];
-            return names.Length == 0 ? "No roster available" : string.Join(", ", names);
-        }
-
-        private static string FormatRunningGameUpdated(DateTime utc)
-        {
-            DateTime local = utc.Kind == DateTimeKind.Local ? utc : utc.ToLocalTime();
-            return $"Updated {local:g}";
         }
 
         private void ShowJoinResultMessage(string title, string message, IReadOnlyList<(string Text, Action Action)> buttons)
@@ -3768,7 +3369,6 @@ namespace Monopoly5D
             TimelineArrowBlue = CreateSolidBrush(74, 136, 226);
             PlaceholderGray = CreateSolidBrush(190, 190, 190);
             TextWhite = CreateSolidBrush(255, 255, 255);
-            ScrollThumbGray = CreateSolidBrush(82, 82, 82);
             CheckGreen = CreateSolidBrush(44, 255, 0);
             SetupControlWhite = CreateSolidBrush(250, 250, 250);
             OnlineGreen = CreateBrushes((17, 176, 12), (35, 230, 18), (144, 255, 135));
@@ -3793,7 +3393,6 @@ namespace Monopoly5D
             TimelineArrowBlue = CreateSolidBrush(0, 114, 178);
             PlaceholderGray = CreateSolidBrush(190, 190, 190);
             TextWhite = CreateSolidBrush(255, 255, 255);
-            ScrollThumbGray = CreateSolidBrush(82, 82, 82);
             CheckGreen = CreateSolidBrush(0, 158, 115);
             SetupControlWhite = CreateSolidBrush(250, 250, 250);
             OnlineGreen = CreateBrushes((0, 113, 82), (0, 158, 115), (125, 218, 192));
@@ -3828,7 +3427,6 @@ namespace Monopoly5D
             TimelineArrowBlue = CreateSolidBrush(74, 136, 226);
             PlaceholderGray = CreateSolidBrush(105, 105, 105);
             TextWhite = CreateSolidBrush(0, 0, 0);
-            ScrollThumbGray = CreateSolidBrush(145, 145, 145);
             CheckGreen = CreateSolidBrush(31, 178, 90);
             SetupControlWhite = CreateSolidBrush(250, 250, 250);
             OnlineGreen = CreateBrushes((17, 176, 12), (35, 230, 18), (144, 255, 135));

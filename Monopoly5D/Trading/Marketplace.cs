@@ -20,6 +20,7 @@ namespace Monopoly5D.Trading
 
         public void ProposeTrade(string name, byte offeringPlayer, byte receivingPlayer)
         {
+            if (State.IsGameEnded) return;
             TradeProposal proposal = new(State, name, offeringPlayer, receivingPlayer);
             proposal.SetDraft(false);
             AddProposal(proposal);
@@ -27,12 +28,13 @@ namespace Monopoly5D.Trading
 
         public void RejectTrade(TradeProposal proposal)
         {
+            if (State.IsGameEnded) return;
             RemoveTradeGroup(proposal.TradeGroupId);
         }
 
         public void RemoveDraft(TradeProposal proposal)
         {
-            if (proposal.IsDraft)
+            if (!State.IsGameEnded && proposal.IsDraft)
             {
                 RemoveProposal(proposal);
             }
@@ -40,6 +42,7 @@ namespace Monopoly5D.Trading
 
         public void SaveDraft(TradeProposal proposal)
         {
+            if (State.IsGameEnded) return;
             proposal.SetDraft(true);
             proposal.CheckValid();
             if (Proposals.Contains(proposal))
@@ -54,6 +57,7 @@ namespace Monopoly5D.Trading
 
         public void ProposeDraft(TradeProposal proposal, byte proposingPlayer)
         {
+            if (State.IsGameEnded) return;
             TradeProposal? replacedProposal = FindCurrentProposalInGroup(proposal.TradeGroupId, proposal);
             RemoveMatchingDraftsInGroup(proposal);
             proposal.SetDraft(false);
@@ -77,6 +81,7 @@ namespace Monopoly5D.Trading
 
         public void RefreshTrade(TradeProposal proposal)
         {
+            if (State.IsGameEnded) return;
             proposal.CheckValid();
             if (Proposals.Contains(proposal))
             {
@@ -86,7 +91,7 @@ namespace Monopoly5D.Trading
 
         public void AcceptTrade(TradeProposal proposal, byte playerId)
         {
-            if (proposal.IsDraft || (playerId != proposal.OfferingPlayer && playerId != proposal.ReceivingPlayer))
+            if (State.IsGameEnded || proposal.IsDraft || (playerId != proposal.OfferingPlayer && playerId != proposal.ReceivingPlayer))
             {
                 return;
             }
@@ -110,7 +115,7 @@ namespace Monopoly5D.Trading
 
         public void RevokeTradeAcceptance(TradeProposal proposal, byte playerId)
         {
-            if (proposal.IsDraft)
+            if (State.IsGameEnded || proposal.IsDraft)
             {
                 return;
             }

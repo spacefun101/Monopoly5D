@@ -15,6 +15,7 @@ namespace Monopoly5D
         public const string DrawnCardPreviewClear = "DrawnCardPreviewClear";
         public const string BuyStreet = "BuyStreet";
         public const string BuySharedProperty = "BuySharedProperty";
+        public const string LeaveProperty = "LeaveProperty";
         public const string BuyStreetHouse = "BuyStreetHouse";
         public const string UpgradeStreetBlock = "UpgradeStreetBlock";
         public const string PayStreetMortgage = "PayStreetMortgage";
@@ -30,6 +31,7 @@ namespace Monopoly5D
         public const string AuctionAction = "AuctionAction";
         public const string ChoiceRequest = "ChoiceRequest";
         public const string ChoiceResponse = "ChoiceResponse";
+        public const string ChoiceSequenceCompleted = "ChoiceSequenceCompleted";
         public const string TradeSaveDraft = "TradeSaveDraft";
         public const string TradeProposeDraft = "TradeProposeDraft";
         public const string TradeAccept = "TradeAccept";
@@ -39,7 +41,7 @@ namespace Monopoly5D
         public const string PlayHeldCard = "PlayHeldCard";
         public const string ChatMessage = "ChatMessage";
         public const string PlayerKicked = "PlayerKicked";
-        public const string PlayerClaimed = "PlayerClaimed";
+        public const string PlayerJoined = "PlayerJoined";
     }
 
     internal enum MultiplayerChoiceKind
@@ -58,6 +60,7 @@ namespace Monopoly5D
     internal sealed record PlayerCommandPayload(byte PlayerId);
 
     internal sealed record GameEndedCommandPayload(byte[] Winners);
+    internal sealed record ChoiceSequenceCompletedPayload(byte PlayerId);
 
     internal sealed record BoardSpaceCommandPayload(
         int Dimension,

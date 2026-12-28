@@ -283,9 +283,14 @@ namespace Monopoly5D
 
         public bool TryHandleSelectionNavigationKey(Key key, ModifierKeys modifiers)
         {
-            if (!KeyboardSelectionNavigationEnabled || SelectedButton == null)
+            if (!KeyboardSelectionNavigationEnabled)
             {
                 return false;
+            }
+
+            if (SelectedButton == null)
+            {
+                return _state.IsGameEnded && key is Key.A or Key.D or Key.W or Key.S && TrySelectOriginBoard();
             }
 
             if (TryMapPlayerKey(key, out byte playerId))
@@ -1116,7 +1121,7 @@ namespace Monopoly5D
         {
             return board.Dimension >= 0
                 && board.Dimension < _state.Timelines.Count
-                && !_state.Timelines[board.Dimension].Ended;
+                && (_state.IsGameEnded || !_state.Timelines[board.Dimension].Ended);
         }
 
         private bool IsTimelineEnded(int dimension)

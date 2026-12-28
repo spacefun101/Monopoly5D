@@ -189,6 +189,16 @@ namespace Monopoly5D
                 new InformationVisualOverlayItem(CreateAnimationOptionsPanel)
             ]));
 
+            spec.Add(new InformationSectionOverlayItem("Autoroll", [
+                new InformationTextOverlayItem("Warning: These settings are risky as they remove your agency. Use at your own risk.")
+                {
+                    FontSize = 18.0,
+                    LineHeight = 24.0,
+                    TextAlignment = TextAlignment.Center
+                },
+                new InformationVisualOverlayItem(CreateAutorollOptionsPanel)
+            ]));
+
             return ShowSettingsInformationOverlay(spec, resetAction: ResetGameOptionsAndReopen);
         }
 
@@ -205,13 +215,8 @@ namespace Monopoly5D
                 Margin = new Thickness(0.0, 0.0, 0.0, 18.0)
             });
 
-            spec.Add(new InformationSectionOverlayItem("Animations", [
-                new InformationVisualOverlayItem(CreateVideoOptionsPanel)
-            ]));
-
-            spec.Add(new InformationSectionOverlayItem("Themes", [
-                new InformationVisualOverlayItem(CreateThemeOptionsPanel)
-            ]));
+            spec.Add(new InformationVisualOverlayItem(CreateVideoOptionsPanel));
+            spec.Add(new InformationVisualOverlayItem(CreateThemeOptionsPanel));
 
             return ShowSettingsInformationOverlay(spec, resetAction: ResetVideoOptionsAndReopen);
         }
@@ -329,6 +334,11 @@ namespace Monopoly5D
             _appSettings.DetailFocusZoom = defaults.DetailFocusZoom;
             _appSettings.BoardFocusBottomInset = defaults.BoardFocusBottomInset;
             _appSettings.AutorollStepDelayMs = defaults.AutorollStepDelayMs;
+            _appSettings.AutorollAddNewRolls = defaults.AutorollAddNewRolls;
+            _appSettings.AutorollBuyProperties = defaults.AutorollBuyProperties;
+            _appSettings.AutorollLeaveProperties = defaults.AutorollLeaveProperties;
+            _appSettings.AutorollHandleCards = defaults.AutorollHandleCards;
+            _appSettings.AutorollBonusEffectRolls = defaults.AutorollBonusEffectRolls;
             _appSettings.DefaultTokenAdvanceSpeedPixelsPerSecond = defaults.DefaultTokenAdvanceSpeedPixelsPerSecond;
             _appSettings.AutorollTokenAdvanceSpeedPixelsPerSecond = defaults.AutorollTokenAdvanceSpeedPixelsPerSecond;
             _appSettings.DiceRollAnimationSpeedMultiplier = defaults.DiceRollAnimationSpeedMultiplier;
@@ -562,6 +572,22 @@ namespace Monopoly5D
             return panel;
         }
 
+        private FrameworkElement CreateAutorollOptionsPanel()
+        {
+            StackPanel panel = CreateOptionStackPanel();
+            panel.Children.Add(CreateToggleOptionRow("Automatically Add New Rolls", "Keep rolling newly active tokens until none can roll.",
+                () => _appSettings.AutorollAddNewRolls, value => _appSettings.AutorollAddNewRolls = value));
+            panel.Children.Add(CreateToggleOptionRow("Automatically Buy Properties", "Buy unowned properties when you can afford them.",
+                () => _appSettings.AutorollBuyProperties, value => _appSettings.AutorollBuyProperties = value));
+            panel.Children.Add(CreateToggleOptionRow("Automatically Leave Properties", "Leave unowned properties if not bought. Force Auctions still applies.",
+                () => _appSettings.AutorollLeaveProperties, value => _appSettings.AutorollLeaveProperties = value));
+            panel.Children.Add(CreateToggleOptionRow("Automatically Handle Cards", "Skip drawn-card popups unless a choice is required.",
+                () => _appSettings.AutorollHandleCards, value => _appSettings.AutorollHandleCards = value));
+            panel.Children.Add(CreateToggleOptionRow("Autoroll Bonus Effect Rolls", "Roll dice for bonus effects without opening the roll screen.",
+                () => _appSettings.AutorollBonusEffectRolls, value => _appSettings.AutorollBonusEffectRolls = value));
+            return panel;
+        }
+
         private FrameworkElement CreateVideoOptionsPanel()
         {
             StackPanel panel = CreateOptionStackPanel();
@@ -774,10 +800,10 @@ namespace Monopoly5D
             Grid.SetColumn(textStack, 1);
             row.Children.Add(textStack);
 
-            if (!entry.IsHost)
+            if (!entry.IsHost && entry.IsConnected)
             {
                 GameButton kickButton = CreateSettingsTextButton("Kick", 112.0, SettingsOptionButtonHeight, 20.0);
-                kickButton.IsDeactivated = entry.IsDeleted || entry.IsAbandoned;
+                kickButton.IsDeactivated = entry.IsDeleted;
                 kickButton.Clicked += _ =>
                 {
                     OnlinePlayerKickRequested?.Invoke(entry.PlayerId);
@@ -832,9 +858,9 @@ namespace Monopoly5D
                 return entry.IsConnected ? "Removed, watching" : "Removed";
             }
 
-            if (entry.IsAbandoned)
+            if (!entry.IsConnected)
             {
-                return "Abandoned, claimable";
+                return "Available";
             }
 
             return entry.IsConnected ? "Connected" : "Disconnected";

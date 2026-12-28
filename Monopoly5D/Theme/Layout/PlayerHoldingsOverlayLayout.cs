@@ -49,8 +49,8 @@ namespace Monopoly5D
         internal const double TokenGap = 36.0;
         internal const double TokenRowGap = 28.0;
         internal const double TokenInfoLeftMargin = 20.0;
-        internal const double TokenInfoFontSize = 25.0;
-        internal const double TokenInfoLineHeight = 31.0;
+        internal const double TokenInfoFontSize = 21.0;
+        internal const double TokenInfoLineHeight = 25.0;
 
         // Camera Focus
         internal const double FocusBottomInset = 170.0;

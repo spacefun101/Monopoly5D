@@ -40,6 +40,7 @@ namespace Monopoly5D.Trading
 
         public void EnactTrade()
         {
+            if (State.IsGameEnded) return;
             foreach (TimelineTradeProposal timelineTrade in TimelineTrades)
             {
                 timelineTrade.EnactTrade();

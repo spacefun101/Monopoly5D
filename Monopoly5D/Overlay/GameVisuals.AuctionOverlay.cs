@@ -27,9 +27,16 @@ namespace Monopoly5D
             bool settleAuction = true,
             bool allowParticipation = true,
             bool allowUserClose = false,
-            bool trackAsActiveAuction = true)
+            bool trackAsActiveAuction = true,
+            bool observeActiveAuction = false)
         {
             if (participantIds.Count == 0)
+            {
+                return;
+            }
+
+            AuctionOverlayPresenter? source = observeActiveAuction ? _activeAuctionOverlayPresenter : null;
+            if (observeActiveAuction && (source == null || !source.Matches(board, spaceIndex, hostPlayerId)))
             {
                 return;
             }
@@ -38,6 +45,16 @@ namespace Monopoly5D
             AuctionOverlayPresenter? presenter = null;
             overlay = ShowUiOverlay(reason =>
             {
+                if (source != null && presenter != null)
+                {
+                    source.Changed -= presenter.CopyFrom;
+                }
+                if (trackAsActiveAuction && presenter != null && presenter.KeepRunningWithoutVisuals)
+                {
+                    presenter.DetachVisuals();
+                    return;
+                }
+
                 if (trackAsActiveAuction && ReferenceEquals(_activeAuctionOverlayPresenter, presenter))
                 {
                     _activeAuctionOverlayPresenter = null;
@@ -66,6 +83,11 @@ namespace Monopoly5D
             }
 
             presenter.Show();
+            if (source != null)
+            {
+                source.Changed += presenter.CopyFrom;
+                presenter.CopyFrom(source);
+            }
         }
 
         internal void ShowMultiplayerAuctionOverlay(
@@ -76,7 +98,8 @@ namespace Monopoly5D
             double turnDurationSeconds = DefaultTurnDurationSeconds,
             bool allowParticipation = true,
             bool allowUserClose = false,
-            bool trackAsActiveAuction = true)
+            bool trackAsActiveAuction = true,
+            bool observeActiveAuction = false)
         {
             ShowAuctionOverlay(
                 board,
@@ -90,7 +113,8 @@ namespace Monopoly5D
                 settleAuction: false,
                 allowParticipation,
                 allowUserClose,
-                trackAsActiveAuction);
+                trackAsActiveAuction,
+                observeActiveAuction);
         }
 
         internal void StartHeadlessAuctionOverlay(
@@ -138,6 +162,27 @@ namespace Monopoly5D
             return _activeAuctionOverlayPresenter?.TryApplyMultiplayerAction(action) == true;
         }
 
+        private void StopActiveAuction()
+        {
+            _activeAuctionOverlayPresenter?.Dispose();
+            _activeAuctionOverlayPresenter = null;
+        }
+
+        private bool HasLiveAuction(Board board, byte spaceIndex, byte hostPlayerId) =>
+            _activeAuctionOverlayPresenter?.Matches(board, spaceIndex, hostPlayerId) == true;
+
+        internal void StartSpectatedAuction(Board board, byte spaceIndex, byte hostPlayerId, IReadOnlyList<byte> participants)
+        {
+            _activeAuctionOverlayPresenter?.Dispose();
+            AuctionOverlayPresenter presenter = new(
+                this, new UiOverlay(), board, spaceIndex, hostPlayerId, participants,
+                static (_, _) => true, static bid => Math.Max(0, bid) / 10,
+                DefaultTurnDurationSeconds, broadcastMultiplayerActions: false, settleAuction: false,
+                allowParticipation: false, allowUserClose: true, renderVisual: false);
+            _activeAuctionOverlayPresenter = presenter;
+            presenter.Show();
+        }
+
         public bool TryHandleActiveAuctionOverlayKey(Key key, ModifierKeys modifiers, bool isRepeat)
         {
             return _activeAuctionOverlayPresenter?.HandleKey(key, modifiers, isRepeat) == true;
@@ -168,7 +213,7 @@ namespace Monopoly5D
             private readonly bool _settleAuction;
             private readonly bool _allowParticipation;
             private readonly bool _allowUserClose;
-            private readonly bool _renderVisual;
+            private bool _renderVisual;
             private readonly int[] _bids;
             private readonly HashSet<byte> _foldedPlayers = [];
             private readonly List<ParticipantRow> _participantRows = [];
@@ -207,6 +252,48 @@ namespace Monopoly5D
             private bool _isInWorldView;
             private bool _suppressWorldViewRestore;
             private bool _disposed;
+
+            public event Action<AuctionOverlayPresenter>? Changed;
+
+            public bool KeepRunningWithoutVisuals => !_disposed && !_auctionEnded && !_owner._state.IsGameEnded && _owner.IsMultiplayerEnabled;
+
+            public void DetachVisuals()
+            {
+                _renderVisual = false;
+                ReleaseVisuals();
+            }
+
+            public bool Matches(Board board, byte spaceIndex, byte hostPlayerId) =>
+                !_disposed && _board.Dimension == board.Dimension && _board.Month == board.Month
+                && _spaceIndex == spaceIndex && _hostPlayerId == hostPlayerId;
+
+            public void CopyFrom(AuctionOverlayPresenter source)
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                Array.Copy(source._bids, _bids, Math.Min(source._bids.Length, _bids.Length));
+                _foldedPlayers.Clear();
+                _foldedPlayers.UnionWith(source._foldedPlayers);
+                _currentIndex = source._currentIndex;
+                _currentBid = source._currentBid;
+                _currentWinner = source._currentWinner;
+                _turnElapsedSeconds = source._turnElapsedSeconds;
+                _auctionEnded = source._auctionEnded;
+                _settledSuccessfully = source._settledSuccessfully;
+                RefreshAll();
+                if (_auctionEnded)
+                {
+                    _timer.Stop();
+                    ShowEndedButtons();
+                }
+                else
+                {
+                    _timer.Start();
+                }
+            }
 
             public AuctionOverlayPresenter(
                 GameVisuals owner,
@@ -260,6 +347,12 @@ namespace Monopoly5D
                 }
 
                 RefreshAll();
+
+                if (!_allowParticipation)
+                {
+                    _timer.Start();
+                    return;
+                }
 
                 if (_participants.Count == 0)
                 {
@@ -374,6 +467,11 @@ namespace Monopoly5D
                 _disposed = true;
                 _timer.Stop();
                 _timer.Tick -= OnTimerTick;
+                ReleaseVisuals();
+            }
+
+            private void ReleaseVisuals()
+            {
                 CloseWorldViewIfActive();
 
                 foreach (GameButton button in _buttons)
@@ -398,6 +496,14 @@ namespace Monopoly5D
                     _overlay.Children.Remove(_root);
                     _root = null;
                 }
+
+                _surface = null;
+                _mainContent = null;
+                _buttonLayer = null;
+                _titleText = null;
+                _subtitleText = null;
+                _resultText = null;
+                _timerVisual = null;
 
                 RemoveFloatingTimer();
             }
@@ -1228,6 +1334,11 @@ namespace Monopoly5D
 
                 _turnElapsedSeconds += _timer.Interval.TotalSeconds;
                 UpdateTimerVisuals();
+                Changed?.Invoke(this);
+                if (!_allowParticipation)
+                {
+                    return;
+                }
                 if (_turnElapsedSeconds >= _turnDurationSeconds)
                 {
                     _owner._activeCardDisplayOverlaySurface?.Close(UiOverlayCloseReason.Programmatic);
@@ -1291,6 +1402,7 @@ namespace Monopoly5D
 
                 RefreshButtonStates();
                 UpdateTimerVisuals();
+                Changed?.Invoke(this);
             }
 
             private void RefreshButtonStates()

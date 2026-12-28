@@ -28,6 +28,8 @@ namespace Monopoly5D
         // How many triples this token has rolled
         public byte JailPasses { get; set; } = 0;
 
+        public bool DNASpliced { get; internal set; }
+
         public GameState State => _state;
 
         // Constructor
@@ -60,12 +62,13 @@ namespace Monopoly5D
             JailTurns = token.JailTurns;
             DoublesRolled = token.DoublesRolled;
             JailPasses = token.JailPasses;
+            DNASpliced = token.DNASpliced;
             _state.NotifyTokenUpdated(this);
         }
 
         // Constructor for loading from save data
         internal Token(GameState state, byte playerId, BoardPosition position, int month, int dimension,
-            bool canRoll, byte jailTurns, byte doublesRolled, byte jailPasses)
+            bool canRoll, byte jailTurns, byte doublesRolled, byte jailPasses, bool dnaSpliced = false)
         {
             _state = state;
             PlayerId = playerId;
@@ -76,6 +79,7 @@ namespace Monopoly5D
             JailTurns = jailTurns;
             DoublesRolled = doublesRolled;
             JailPasses = jailPasses;
+            DNASpliced = dnaSpliced;
         }
 
         // Gets the current board the token is on
@@ -109,6 +113,7 @@ namespace Monopoly5D
 
         public void MoveTo(BoardPosition position)
         {
+            if (_state.IsGameEnded) return;
             _state.Definition.GetSpaceIndex(position);
             Position = position;
             _state.NotifyTokenUpdated(this);
@@ -117,6 +122,7 @@ namespace Monopoly5D
         // Moves the token to the specified board's month and dimension
         public void MoveTo(Board board)
         {
+            if (_state.IsGameEnded) return;
             GetBoard()?.Tokens.Remove(this);
             board.Tokens.Add(this);
             Month = board.Month;
@@ -128,7 +134,7 @@ namespace Monopoly5D
         // Moves the token forward in time by the specified distance
         public void MoveToFuture(int distance)
         {
-            if (distance < 1)
+            if (_state.IsGameEnded || distance < 1)
             {
                 return;
             }
@@ -163,7 +169,7 @@ namespace Monopoly5D
         // Sets jail duration while notifying visuals that imprisonment-dependent HUD can update.
         public void SetJailTurns(byte jailTurns)
         {
-            if (jailTurns == JailTurns)
+            if (_state.IsGameEnded || jailTurns == JailTurns)
             {
                 return;
             }
@@ -175,6 +181,7 @@ namespace Monopoly5D
         // Destroys the token by removing it from game state visibility
         public void Destroy()
         {
+            if (_state.IsGameEnded) return;
             foreach (Timeline timeline in _state.Timelines)
             {
                 foreach (Board board in timeline.Boards)

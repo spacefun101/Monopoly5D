@@ -9,7 +9,7 @@ namespace Monopoly5D
 {
     internal static class GamePersistence
     {
-        private const int SnapshotVersion = 10;
+        private const int SnapshotVersion = 12;
 
         private static readonly JsonSerializerOptions SerializerOptions = new()
         {
@@ -108,6 +108,8 @@ namespace Monopoly5D
                 throw new InvalidDataException($"Unsupported save version: {snapshot.Version}.");
             }
 
+            MigrateCloningVatCost(snapshot);
+
             GameSession session = snapshot.Version >= 2 && snapshot.Definition != null
                 ? new(DeserializeDefinition(snapshot.Definition))
                 : new();
@@ -134,7 +136,47 @@ namespace Monopoly5D
                 throw new InvalidDataException($"Unsupported save version: {snapshot.Version}.");
             }
 
+            MigrateCloningVatCost(snapshot);
+
             return snapshot;
+        }
+
+        private static void MigrateCloningVatCost(GameSnapshot snapshot)
+        {
+            if (snapshot.Version >= 12) return;
+
+            static void UpdateCard(CardSnapshot card)
+            {
+                if (card.VisualKind == CardVisualKind.CloningVat && card.Values is [200, ..])
+                {
+                    card.Values[0] = 50;
+                    card.Description = "Keep this card. Play and spend $50 and a DNA sample to create that player's token at one of your tokens. Clones cannot be spliced.";
+                }
+            }
+
+            foreach (CardSnapshot card in (snapshot.ChanceDeck ?? []).Concat(snapshot.CommunityChestDeck ?? [])) UpdateCard(card);
+            foreach (TimelineSnapshot timeline in snapshot.Timelines ?? [])
+            {
+                foreach (BoardSnapshot board in timeline.Boards ?? [])
+                {
+                    foreach (List<CardSnapshot> cards in board.Cards ?? [])
+                    {
+                        foreach (CardSnapshot card in cards ?? []) UpdateCard(card);
+                    }
+                }
+            }
+
+            if (snapshot.Definition != null)
+            {
+                foreach (CardDefinitionSnapshot card in (snapshot.Definition.ChanceDeck ?? []).Concat(snapshot.Definition.CommunityChestDeck ?? []))
+                {
+                    if (card.VisualKind == CardVisualKind.CloningVat && card.Values is [200, ..])
+                    {
+                        card.Values[0] = 50;
+                        card.Description = "Keep this card. Play and spend $50 and a DNA sample to create that player's token at one of your tokens. Clones cannot be spliced.";
+                    }
+                }
+            }
         }
 
         internal static SaveGameMetadata? RestoreFromPreparedSnapshot(GameSession session, object preparedSnapshot)
@@ -294,7 +336,7 @@ namespace Monopoly5D
                 state.SetPlayerNames(playerNames);
             }
 
-            state.PlayerTurn = snapshot.PlayerTurn;
+            state.PlayerTurn = snapshot.PlayerTurn < state.NPlayers ? snapshot.PlayerTurn : (byte)0;
             state.ClearGameEnd();
 
             state.BankruptPlayers.Clear();
@@ -883,7 +925,8 @@ namespace Monopoly5D
                 && token.CanRoll == snapshot.CanRoll
                 && token.JailTurns == snapshot.JailTurns
                 && token.DoublesRolled == snapshot.DoublesRolled
-                && token.JailPasses == snapshot.JailPasses;
+                && token.JailPasses == snapshot.JailPasses
+                && token.DNASpliced == (snapshot.DNASpliced || snapshot.DnaSampledThisTurn);
         }
 
         private static void MarkChangedPastBoardsForFullRender(GameState state, SnapshotRestoreChanges changes)
@@ -939,7 +982,8 @@ namespace Monopoly5D
                 CanRoll = token.CanRoll,
                 JailTurns = token.JailTurns,
                 DoublesRolled = token.DoublesRolled,
-                JailPasses = token.JailPasses
+                JailPasses = token.JailPasses,
+                DNASpliced = token.DNASpliced
             };
         }
 
@@ -965,7 +1009,8 @@ namespace Monopoly5D
                 snapshot.CanRoll,
                 snapshot.JailTurns,
                 snapshot.DoublesRolled,
-                snapshot.JailPasses);
+                snapshot.JailPasses,
+                snapshot.DNASpliced || snapshot.DnaSampledThisTurn);
         }
 
         private static BoardPosition ResolveTokenSnapshotPosition(TokenSnapshot snapshot, GameState state)
@@ -2104,6 +2149,8 @@ namespace Monopoly5D
             public byte JailTurns { get; set; }
             public byte DoublesRolled { get; set; }
             public byte JailPasses { get; set; }
+            public bool DNASpliced { get; set; }
+            public bool DnaSampledThisTurn { get; set; }
         }
 
         private sealed class CardSnapshot

@@ -109,6 +109,7 @@ namespace Monopoly5D
         // Freeze the timeline for a given number of months
         public void Freeze(byte months)
         {
+            if (_state.IsGameEnded) return;
             int addedTurns = _state.NPlayers * months;
             FrozenTimer = (ushort)Math.Min(ushort.MaxValue, FrozenTimer + addedTurns);
             _state.NotifyTimelineUpdated(this);

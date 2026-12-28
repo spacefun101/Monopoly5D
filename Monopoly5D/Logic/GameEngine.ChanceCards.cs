@@ -507,7 +507,7 @@ namespace Monopoly5D
         public void DrawCapitalPercentCard(Token token, IReadOnlyList<int> values)
         {
             Board? board = token.GetBoard();
-            if (board == null || token.PlayerId >= board.Money.Length)
+            if (board == null || token.PlayerId >= board.Money.Length || board.Money[token.PlayerId] <= 0)
             {
                 return;
             }

@@ -101,47 +101,6 @@ namespace Monopoly5D
             }
         }
 
-        public static async Task<IReadOnlyList<OnlineRunningGameSnapshot>> GetRunningGamesForClientAsync(
-            string serverUrl,
-            string clientId,
-            CancellationToken cancellationToken = default)
-        {
-            string hubUrl = MultiplayerServerUrl.ToHubUrl(serverUrl);
-            HubConnection connection = new HubConnectionBuilder()
-                .WithUrl(hubUrl)
-                .Build();
-            try
-            {
-                await connection.StartAsync(cancellationToken).ConfigureAwait(false);
-                string json = await connection.InvokeAsync<string>(
-                    "GetRunningGamesForClient",
-                    clientId,
-                    cancellationToken).ConfigureAwait(false);
-                return JsonSerializer.Deserialize<List<OnlineRunningGameSnapshot>>(json, SerializerOptions) ?? [];
-            }
-            finally
-            {
-                try
-                {
-                    using CancellationTokenSource stopCts = new(DisconnectTimeout);
-                    await connection.StopAsync(stopCts.Token).ConfigureAwait(false);
-                }
-                catch
-                {
-                    // This is a short-lived query connection; cleanup is best-effort.
-                }
-
-                try
-                {
-                    await connection.DisposeAsync().AsTask().WaitAsync(DisconnectTimeout).ConfigureAwait(false);
-                }
-                catch
-                {
-                    // Ignore late disposal failures during a menu query.
-                }
-            }
-        }
-
         public static async Task<OnlineRunningGameSnapshot> GetRunningGameAsync(
             string serverUrl,
             string sessionId,

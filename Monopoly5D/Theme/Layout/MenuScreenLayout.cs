@@ -170,11 +170,6 @@ namespace Monopoly5D
         internal const double JoinSmallButtonFontSize = 38.0;
         internal const double JoinShowButtonLeft = 786.0;
         internal const double JoinButtonLeft = 978.0;
-        internal const double JoinExistingButtonLeft = 744.0;
-        internal const double JoinExistingButtonTop = 696.0;
-        internal const double JoinExistingButtonWidth = 432.0;
-        internal const double JoinExistingButtonHeight = 100.0;
-        internal const double JoinExistingButtonFontSize = 38.0;
         internal const double JoinExitButtonSize = OverlayChromeLayout.CloseButtonSize;
         internal const double JoinExitButtonCornerRadius = OverlayChromeLayout.CloseButtonCornerRadius;
         internal const double JoinExitButtonStrokeThickness = 1.0;
@@ -184,38 +179,5 @@ namespace Monopoly5D
         internal const double JoinPromptButtonWidth = 220.0;
         internal const double JoinPromptButtonHeight = 78.0;
 
-        // Join Existing Game Screen
-        internal const double JoinExistingLeftWidth = 410.0;
-        internal const double JoinExistingTitleTop = 42.0;
-        internal const double JoinExistingTitleFontSize = 76.0;
-        internal const double JoinExistingTitleLineHeight = 86.0;
-        internal const double JoinExistingInstructionsLeft = 20.0;
-        internal const double JoinExistingInstructionsTop = 360.0;
-        internal const double JoinExistingInstructionsWidth = 360.0;
-        internal const double JoinExistingInstructionsFontSize = 40.0;
-        internal const double JoinExistingInstructionsLineHeight = 52.0;
-        internal const double JoinExistingCancelSize = 190.0;
-        internal const double JoinExistingCancelLeft = 112.0;
-        internal const double JoinExistingCancelTop = 812.0;
-        internal const double JoinExistingCancelStrokeThickness = 5.0;
-        internal const double JoinExistingCancelGlyphFontSize = 148.0;
-        internal const double JoinExistingCancelGlyphTopNudge = -24.0;
-        internal const double JoinExistingListLeft = 420.0;
-        internal const double JoinExistingListTop = 8.0;
-        internal const double JoinExistingRowWidth = 1454.0;
-        internal const double JoinExistingRowHeight = 118.0;
-        internal const double JoinExistingRowGap = 18.0;
-        internal const int JoinExistingVisibleRows = 8;
-        internal const double JoinExistingRowCornerRadius = 18.0;
-        internal const double JoinExistingRowBorderThickness = 6.0;
-        internal const double JoinExistingNameColumnWidth = 735.0;
-        internal const double JoinExistingPlayersColumnWidth = 385.0;
-        internal const double JoinExistingInfoColumnWidth = 334.0;
-        internal const double JoinExistingEmptyRosterTop = 38.0;
-        internal const double JoinExistingScrollGap = 20.0;
-        internal const double JoinExistingScrollThumbWidth = 16.0;
-        internal const double JoinExistingScrollThumbMinHeight = 64.0;
-        internal const double JoinExistingScrollThumbCornerRadius = 8.0;
-        internal const double JoinExistingScrollWheelAmount = 140.0;
     }
 }

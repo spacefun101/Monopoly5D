@@ -527,10 +527,13 @@ namespace Monopoly5D
             {
                 PanelWidth = TradeMenuPanelWidth
             };
-            spec.Add(new InformationVisualOverlayItem(() => CreateProposeTradeRow(currentPlayer))
+            if (!_state.IsGameEnded)
             {
-                Margin = new Thickness(0.0, 0.0, 0.0, 18.0)
-            });
+                spec.Add(new InformationVisualOverlayItem(() => CreateProposeTradeRow(currentPlayer))
+                {
+                    Margin = new Thickness(0.0, 0.0, 0.0, 18.0)
+                });
+            }
 
             List<TradeProposal> proposals = _state.Marketplace.Proposals
                 .Where(proposal => proposal.IsDraft
@@ -562,13 +565,14 @@ namespace Monopoly5D
         {
             byte otherPlayer = proposal.GetOtherPlayer(currentPlayer) ?? proposal.ReceivingPlayer;
             string tradeName = string.IsNullOrWhiteSpace(proposal.Name) ? "Trade" : proposal.Name;
-            List<InformationOverlayItem> bodyItems =
-            [
-                new InformationVisualOverlayItem(() => CreateTradeActionRow(proposal, currentPlayer, surfaceProvider))
+            List<InformationOverlayItem> bodyItems = [];
+            if (!_state.IsGameEnded)
+            {
+                bodyItems.Add(new InformationVisualOverlayItem(() => CreateTradeActionRow(proposal, currentPlayer, surfaceProvider))
                 {
                     Margin = new Thickness(0.0, 0.0, 0.0, 14.0)
-                }
-            ];
+                });
+            }
             bodyItems.AddRange(CreateTradeDisplayItems(proposal, currentPlayer, surfaceProvider));
             bool otherPlayerAccepted = proposal.HasOtherPlayerAccepted(currentPlayer);
             bool currentPlayerAccepted = proposal.HasPlayerAccepted(currentPlayer);
@@ -600,13 +604,14 @@ namespace Monopoly5D
         {
             byte otherPlayer = proposal.GetOtherPlayer(currentPlayer) ?? proposal.ReceivingPlayer;
             string tradeName = string.IsNullOrWhiteSpace(proposal.Name) ? "Draft" : proposal.Name;
-            List<InformationOverlayItem> bodyItems =
-            [
-                new InformationVisualOverlayItem(() => CreateTradeDraftActionRow(proposal, currentPlayer, surfaceProvider))
+            List<InformationOverlayItem> bodyItems = [];
+            if (!_state.IsGameEnded)
+            {
+                bodyItems.Add(new InformationVisualOverlayItem(() => CreateTradeDraftActionRow(proposal, currentPlayer, surfaceProvider))
                 {
                     Margin = new Thickness(0.0, 0.0, 0.0, 14.0)
-                }
-            ];
+                });
+            }
             bodyItems.AddRange(CreateTradeDisplayItems(proposal, currentPlayer, surfaceProvider, showChangedWarnings: false));
 
             return new InformationSectionOverlayItem($"{tradeName} - {GetPlayerName(otherPlayer)}", bodyItems)
@@ -1016,7 +1021,7 @@ namespace Monopoly5D
             surface = ShowInformationOverlay(BuildSpec(), _ =>
             {
                 bool shouldReturnToMenu = _tradeDraftsReturningToMenu.Remove(proposal);
-                if (!_state.Marketplace.Proposals.Contains(proposal) || proposal.IsDraft)
+                if (!_state.IsGameEnded && (!_state.Marketplace.Proposals.Contains(proposal) || proposal.IsDraft))
                 {
                     SaveTradeDraft(proposal, currentPlayer);
                     if (!shouldReturnToMenu)
@@ -1130,7 +1135,7 @@ namespace Monopoly5D
                 BorderBrush = LogoWhite[2],
                 HasInvalidWarning = !timelineTrade.Valid,
                 HasChangedWarning = timelineTrade.HasUnseenChangeFor(currentPlayer),
-                IsExpandedByDefault = GetTradeEditorSectionExpanded(proposal, $"timeline:{timelineTrade.Dimension}", false),
+                IsExpandedByDefault = GetTradeEditorSectionExpanded(proposal, $"timeline:{timelineTrade.Dimension}", true),
                 ExpansionChanged = isExpanded =>
                 {
                     SetTradeEditorSectionExpanded(proposal, $"timeline:{timelineTrade.Dimension}", isExpanded);
@@ -1386,7 +1391,7 @@ namespace Monopoly5D
                 BorderBrush = LogoWhite[2],
                 HasInvalidWarning = timelineTrade.HasInvalidCapitalWarning,
                 HasChangedWarning = timelineTrade.HasUnseenCapitalChangeFor(currentPlayer),
-                IsExpandedByDefault = GetTradeEditorSectionExpanded(proposal, $"timeline:{timelineTrade.Dimension}:capital", false),
+                IsExpandedByDefault = GetTradeEditorSectionExpanded(proposal, $"timeline:{timelineTrade.Dimension}:capital", true),
                 ExpansionChanged = isExpanded =>
                 {
                     SetTradeEditorSectionExpanded(proposal, $"timeline:{timelineTrade.Dimension}:capital", isExpanded);
@@ -1443,7 +1448,7 @@ namespace Monopoly5D
                 BorderBrush = LogoWhite[2],
                 HasInvalidWarning = timelineTrade.HasInvalidPropertyWarning,
                 HasChangedWarning = timelineTrade.HasUnseenPropertyChangeFor(currentPlayer),
-                IsExpandedByDefault = GetTradeEditorSectionExpanded(proposal, $"timeline:{timelineTrade.Dimension}:properties", false),
+                IsExpandedByDefault = GetTradeEditorSectionExpanded(proposal, $"timeline:{timelineTrade.Dimension}:properties", true),
                 ExpansionChanged = isExpanded =>
                 {
                     SetTradeEditorSectionExpanded(proposal, $"timeline:{timelineTrade.Dimension}:properties", isExpanded);
@@ -2141,36 +2146,42 @@ namespace Monopoly5D
 
         private void SaveTradeDraft(TradeProposal proposal, byte currentPlayer)
         {
+            if (_state.IsGameEnded) return;
             RequestTradeProposalCommand(MultiplayerCommandTypes.TradeSaveDraft, proposal, currentPlayer);
             _state.Marketplace.SaveDraft(proposal);
         }
 
         private void ProposeTradeDraft(TradeProposal proposal, byte currentPlayer)
         {
+            if (_state.IsGameEnded) return;
             RequestTradeProposalCommand(MultiplayerCommandTypes.TradeProposeDraft, proposal, currentPlayer);
             _state.Marketplace.ProposeDraft(proposal, currentPlayer);
         }
 
         private void AcceptTrade(TradeProposal proposal, byte currentPlayer)
         {
+            if (_state.IsGameEnded) return;
             RequestTradeGroupCommand(MultiplayerCommandTypes.TradeAccept, proposal, currentPlayer);
             _state.Marketplace.AcceptTrade(proposal, currentPlayer);
         }
 
         private void RevokeTradeAcceptance(TradeProposal proposal, byte currentPlayer)
         {
+            if (_state.IsGameEnded) return;
             RequestTradeGroupCommand(MultiplayerCommandTypes.TradeRevokeAcceptance, proposal, currentPlayer);
             _state.Marketplace.RevokeTradeAcceptance(proposal, currentPlayer);
         }
 
         private void RejectTrade(TradeProposal proposal, byte currentPlayer)
         {
+            if (_state.IsGameEnded) return;
             RequestTradeGroupCommand(MultiplayerCommandTypes.TradeReject, proposal, currentPlayer);
             _state.Marketplace.RejectTrade(proposal);
         }
 
         private void RemoveTradeDraft(TradeProposal proposal, byte currentPlayer)
         {
+            if (_state.IsGameEnded) return;
             RequestTradeGroupCommand(MultiplayerCommandTypes.TradeRemoveDraft, proposal, currentPlayer);
             _state.Marketplace.RemoveDraft(proposal);
         }

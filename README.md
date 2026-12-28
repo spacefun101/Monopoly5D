@@ -111,7 +111,7 @@ If hosting through Cloudflare Tunnel, the tunnel should forward the public URL t
 The host machine must keep the game open while players are connected.
 
 
-*Saving and Rejoining*
+*Saving and Joining In-Progress Games*
 
 Only the host saves the game.
 
@@ -119,16 +119,13 @@ Use Settings -> Save Game or Settings -> Save As while playing as host to save t
 
 Guests do not save the authoritative game state.
 
-Use Join Existing Game when reconnecting to a game that has already started.
+Use Join Online Game and enter the same room code to join a game that has already started.
+If more than one open player slot is available, choose the player you want to control.
 
-This is for:
-1. Rejoining after disconnecting.
-2. Rejoining a game the host loaded from a save.
-3. Reclaiming a player slot after the host marks it abandoned.
+The host must have the game open and online for others to join.
 
-The host must have the game open and online for others to rejoin.
-
-The host can use Settings -> Manage Players to kick and reassign players during the game.
+The host can use Settings -> Manage Players to kick connected players during the game.
+When a player leaves, their player slot becomes available automatically.
 
 
 *Troubleshooting*

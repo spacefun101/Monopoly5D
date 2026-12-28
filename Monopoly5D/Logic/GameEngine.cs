@@ -19,6 +19,8 @@ namespace Monopoly5D
 
         public GameState State { get; }
         private readonly Stack<EffectResolutionFrame> _effectResolutionFrames = new();
+        internal bool HasPendingEffectResolution => _effectResolutionFrames.Count > 0;
+        internal event Action? EffectResolutionCompleted;
         internal Func<Token, int, bool, Action<int, int[]>, bool>? DiceRollUiRequestHandler { get; set; }
         internal Func<Token, Board, byte, bool>? PropertyLandingUiRequestHandler { get; set; }
         internal Func<Token, Board, Board, Action<TravelCarrySelection>, bool>? TravelCarryUiRequestHandler { get; set; }
@@ -1575,7 +1577,7 @@ namespace Monopoly5D
             ResolveDrawnCard();
         }
 
-        private void ResolveEffectAndThen(Action effect, Action? afterResolved)
+        internal void ResolveEffectAndThen(Action effect, Action? afterResolved = null)
         {
             EffectResolutionFrame? parentFrame = _effectResolutionFrames.Count > 0
                 ? _effectResolutionFrames.Peek()
@@ -1644,7 +1646,7 @@ namespace Monopoly5D
             };
         }
 
-        private Action<T> RegisterPendingEffectCallback<T>(Action<T> callback)
+        internal Action<T> RegisterPendingEffectCallback<T>(Action<T> callback)
         {
             if (_effectResolutionFrames.Count == 0)
             {
@@ -1719,6 +1721,10 @@ namespace Monopoly5D
             Action? afterResolved = frame.AfterResolved;
             frame.AfterResolved = null;
             afterResolved?.Invoke();
+            if (_effectResolutionFrames.Count == 0)
+            {
+                EffectResolutionCompleted?.Invoke();
+            }
         }
 
         private CardDefinition? ChooseWeightedCardDefinition(IReadOnlyList<CardDefinition> definitions)

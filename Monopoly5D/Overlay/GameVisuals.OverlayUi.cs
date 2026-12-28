@@ -23,7 +23,8 @@ namespace Monopoly5D
                 UsesLightBackgrounds,
                 RegisterUiSelectableButton,
                 UnregisterSelectableButton,
-                SetSelectedButton);
+                SetSelectedButton,
+                () => _waitingForChoiceSequence || _engine?.HasPendingEffectResolution == true);
 
             if (_overlayPresenter.HasActiveOverlay)
             {

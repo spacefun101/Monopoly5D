@@ -186,6 +186,11 @@ namespace Monopoly5D
         public bool HudVisible { get; set; } = true;
         public bool EventLogHudVisible { get; set; } = true;
         public bool AutosaveAfterTurn { get; set; }
+        public bool AutorollAddNewRolls { get; set; }
+        public bool AutorollBuyProperties { get; set; }
+        public bool AutorollLeaveProperties { get; set; }
+        public bool AutorollHandleCards { get; set; }
+        public bool AutorollBonusEffectRolls { get; set; }
         public bool ShowMultiplayerCursors { get; set; } = true;
         public bool ShowMultiplayerCursorNames { get; set; } = true;
         public double RemoteCursorScale { get; set; } = 0.72;

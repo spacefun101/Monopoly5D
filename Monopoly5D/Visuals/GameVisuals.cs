@@ -475,6 +475,7 @@ namespace Monopoly5D
 
         private void HandlePlayerTurnChanged(byte playerTurn)
         {
+            _screenHudPresenter?.SelectCurrentPlayerTimeline();
             RefreshScreenHud();
             _mainWindow?.RefreshGameCursor();
         }
@@ -506,6 +507,7 @@ namespace Monopoly5D
             _screenHudPresenter?.RefreshActionStates();
             if (_state.IsGameEnded)
             {
+                StopActiveAuction();
                 ShowGameOverOverlay();
             }
         }
@@ -560,7 +562,7 @@ namespace Monopoly5D
 
         internal bool CanOpenCheatMenu()
         {
-            return _multiplayer.CanOpenCheats();
+            return !_state.IsGameEnded && _multiplayer.CanOpenCheats();
         }
 
         internal bool TryGrantMultiplayerCheatAccess(byte playerId)
@@ -570,7 +572,7 @@ namespace Monopoly5D
 
         internal bool TryKickMultiplayerPlayer(byte playerId)
         {
-            if (!CanKickMultiplayerPlayers || playerId == _multiplayer.LocalPlayerId || _engine == null)
+            if (_state.IsGameEnded || !CanKickMultiplayerPlayers || playerId == _multiplayer.LocalPlayerId || _engine == null)
             {
                 return false;
             }

@@ -407,6 +407,7 @@ namespace Monopoly5D
 
         private void RunCheatAction(Func<InformationOverlaySurface?> surfaceProvider, Action action)
         {
+            if (_state.IsGameEnded) return;
             action();
             surfaceProvider()?.Rebuild(CreateCheatOverlaySpec(surfaceProvider));
         }

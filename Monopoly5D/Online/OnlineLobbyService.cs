@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace Monopoly5D
 {
@@ -107,7 +106,6 @@ namespace Monopoly5D
         public bool IsConnected { get; set; }
         public bool IsHost { get; set; }
         public bool IsLocalHost { get; set; }
-        public bool IsAbandoned { get; set; }
         public bool IsDeleted { get; set; }
     }
 
@@ -148,36 +146,6 @@ namespace Monopoly5D
             Rooms.Remove(room.RoomCode);
             room.ChangeRoomCode(GenerateUnusedRoomCode());
             Rooms[room.RoomCode] = room;
-        }
-
-        public static OnlineJoinResult TryJoinRoom(string roomCode, string clientId, out OnlineLobbyRoom? room, out int slotIndex)
-        {
-            room = null;
-            slotIndex = -1;
-            string normalizedCode = NormalizeRoomCode(roomCode);
-            if (!Rooms.TryGetValue(normalizedCode, out OnlineLobbyRoom? foundRoom))
-            {
-                return OnlineJoinResult.NotFound;
-            }
-
-            int openSlotIndex = foundRoom.Slots.FindIndex(static slot => !slot.IsAssigned);
-            if (openSlotIndex < 0)
-            {
-                return OnlineJoinResult.Full;
-            }
-
-            OnlineLobbySlot slot = foundRoom.Slots[openSlotIndex];
-            slot.IsAssigned = true;
-            slot.IsConnected = true;
-            slot.ClientId = clientId;
-            room = foundRoom;
-            slotIndex = openSlotIndex;
-            return OnlineJoinResult.Joined;
-        }
-
-        public static IReadOnlyList<OnlineLobbyRoom> GetHostedRooms()
-        {
-            return Rooms.Values.ToArray();
         }
 
         public static string NormalizeRoomCode(string roomCode)

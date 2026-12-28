@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -16,8 +17,7 @@ namespace Monopoly5D
     {
         private ScreenHudPresenter? _screenHudPresenter;
         private bool _pendingScreenHudRebuildAfterOverlayClose;
-        private bool _temporarilySuppressPersistentHud;
-        private DispatcherTimer? _temporaryHudSuppressionTimer;
+        private bool _waitingForChoiceSequence;
 
         private void RebuildScreenHud()
         {
@@ -107,41 +107,19 @@ namespace Monopoly5D
         {
             return _engine != null
                 && _state.NPlayers > 0
-                && !_temporarilySuppressPersistentHud
+                && !_waitingForChoiceSequence
                 && _appSettings.HudVisible;
         }
 
-        internal void SuppressPersistentHudBriefly(TimeSpan duration)
+        internal void WaitForChoiceSequence()
         {
-            if (_mainWindow == null || duration <= TimeSpan.Zero)
-            {
-                return;
-            }
-
-            _temporarilySuppressPersistentHud = true;
-            DisposeScreenHud();
-            SetPersistentHudLayerVisible(false);
-
-            if (_temporaryHudSuppressionTimer == null)
-            {
-                _temporaryHudSuppressionTimer = new DispatcherTimer(DispatcherPriority.Background, _mainWindow.Dispatcher);
-                _temporaryHudSuppressionTimer.Tick += HandleTemporaryHudSuppressionTimerTick;
-            }
-
-            _temporaryHudSuppressionTimer.Stop();
-            _temporaryHudSuppressionTimer.Interval = duration;
-            _temporaryHudSuppressionTimer.Start();
+            _waitingForChoiceSequence = true;
+            RefreshHudVisibility();
         }
 
-        private void HandleTemporaryHudSuppressionTimerTick(object? sender, EventArgs e)
+        internal void CompleteChoiceSequence()
         {
-            _temporaryHudSuppressionTimer?.Stop();
-            if (!_temporarilySuppressPersistentHud)
-            {
-                return;
-            }
-
-            _temporarilySuppressPersistentHud = false;
+            _waitingForChoiceSequence = false;
             RefreshHudVisibility();
         }
 
@@ -153,6 +131,7 @@ namespace Monopoly5D
             }
 
             _mainWindow.ScreenUi.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            _mainWindow.ScreenUi.IsHitTestVisible = visible;
         }
 
         private sealed class ScreenHudPresenter : IDisposable
@@ -224,6 +203,10 @@ namespace Monopoly5D
                 _owner = owner;
                 _transparentNavBrushes = CreateTransparentNavBrushes(owner.UsesLightBackgrounds);
                 _timelineLabelBackdropBrush = CreateTimelineLabelBackdropBrush(owner.UsesLightBackgrounds);
+                _selectedTimelineIndex = _state.Timelines.FindIndex(timeline =>
+                    !timeline.Ended && timeline.Boards.Count > 0
+                    && timeline.Boards[^1].Tokens.Any(token => token.PlayerId == owner.GetViewPlayerId()));
+                if (_selectedTimelineIndex < 0) _selectedTimelineIndex = 0;
             }
 
             public void Rebuild()
@@ -261,6 +244,11 @@ namespace Monopoly5D
                 if (_autorollButton != null)
                 {
                     _autorollButton.IsDeactivated = !CanAutoroll();
+                }
+
+                if (_tradeButton != null)
+                {
+                    _tradeButton.IsDeactivated = _state.IsGameEnded;
                 }
 
                 if (autorollWasSelected && _autorollButton?.IsDeactivated == true && _submitButton?.IsDeactivated == false)
@@ -347,10 +335,13 @@ namespace Monopoly5D
                     TimelineLabelFontSize,
                     FontWeights.SemiBold,
                     LogoWhite[2],
-                    _timelineLabelBackdropBrush,
+                    [_transparentNavBrushes[0], _timelineLabelBackdropBrush, _transparentNavBrushes[2]],
                     TimelineLabelPillHorizontalPadding,
                     TimelineLabelPillVerticalPadding,
                     TimelineLabelPillCornerRadius);
+                timelineLabel.Button.Clicked += _ => FocusSelectedTimeline();
+                _owner.RegisterUiSelectableButton(timelineLabel.Button);
+                _uiButtons.Add(timelineLabel.Button);
                 cardCanvas.Children.Add(timelineLabel.Visual);
 
                 GameButton leftArrow = CreateGlyphButton("\u25C0", ArrowButtonSize, ArrowButtonSize, ArrowGlyphFontSize, _transparentNavBrushes, UiSymbolFontFamily, LogoWhite[2]);
@@ -1968,6 +1959,11 @@ namespace Monopoly5D
 
             private bool IsTimelineSelectable(int timelineIndex)
             {
+                if (_state.IsGameEnded)
+                {
+                    return timelineIndex >= 0 && timelineIndex < _state.Timelines.Count
+                        && _state.Timelines[timelineIndex].Boards.Count > 0;
+                }
                 return _state.IsTimelineAvailableToPlayer(timelineIndex, _owner.GetViewPlayerId());
             }
 
@@ -2391,6 +2387,24 @@ namespace Monopoly5D
                 };
             }
 
+            public void SelectCurrentPlayerTimeline()
+            {
+                if (_owner.IsMultiplayerEnabled) return;
+                int index = _state.Timelines.FindIndex(timeline =>
+                    !timeline.Ended && timeline.Boards.Count > 0
+                    && timeline.Boards[^1].Tokens.Any(token => token.PlayerId == _state.PlayerTurn && token.CanRoll));
+                if (index >= 0) _selectedTimelineIndex = index;
+            }
+
+            private void FocusSelectedTimeline()
+            {
+                Timeline? timeline = GetSelectedTimeline();
+                if (timeline?.Boards.Count > 0)
+                {
+                    _owner.FocusCameraOnBoard(timeline.Boards[^1]);
+                }
+            }
+
             public bool TryQuickSelectCard(int cardIndex)
             {
                 return TrySelectCard(cardIndex);
@@ -2525,7 +2539,8 @@ namespace Monopoly5D
                     return false;
                 }
 
-                if (skipCards && TryGetCardIndex(selectedButton, out _))
+                if (skipCards && (TryGetCardIndex(selectedButton, out _)
+                    || ReferenceEquals(selectedButton, _timelineLabel?.Button)))
                 {
                     return TrySelectButton(direction < 0 ? _leftArrowButton : _rightArrowButton);
                 }
@@ -2560,6 +2575,7 @@ namespace Monopoly5D
             {
                 List<GameButton> navigationOrder = [];
                 AddNavigationButton(navigationOrder, _leftArrowButton);
+                if (!skipCards) AddNavigationButton(navigationOrder, _timelineLabel?.Button);
 
                 if (!skipCards && _cardRailPresenter != null)
                 {
@@ -2661,6 +2677,7 @@ namespace Monopoly5D
                 }
 
                 return ReferenceEquals(button, _leftArrowButton)
+                    || ReferenceEquals(button, _timelineLabel?.Button)
                     || ReferenceEquals(button, _rightArrowButton)
                     || ReferenceEquals(button, _submitButton)
                     || ReferenceEquals(button, _tradeButton)
@@ -2746,32 +2763,29 @@ namespace Monopoly5D
             {
                 private readonly Canvas _root;
                 private readonly TextBlock _fillBlock;
-                private readonly Border _background;
                 private readonly double _horizontalPadding;
                 private readonly double _verticalPadding;
-                private readonly double _cornerRadius;
+                public GameButton Button { get; }
 
                 public PillLabelVisual(FontFamily fontFamily, double fontSize, FontWeight fontWeight,
-                    Brush fill, Brush backgroundBrush, double horizontalPadding, double verticalPadding, double cornerRadius)
+                    Brush fill, Brush[] backgroundBrushes, double horizontalPadding, double verticalPadding, double cornerRadius)
                 {
                     _horizontalPadding = horizontalPadding;
                     _verticalPadding = verticalPadding;
-                    _cornerRadius = cornerRadius;
                     _root = new Canvas
                     {
                         Background = Brushes.Transparent,
-                        IsHitTestVisible = false
+                        IsHitTestVisible = true
                     };
 
-                    _background = new Border
+                    Rectangle shape = new()
                     {
-                        Background = backgroundBrush,
-                        IsHitTestVisible = false
+                        RadiusX = cornerRadius,
+                        RadiusY = cornerRadius
                     };
-                    _root.Children.Add(_background);
-
                     _fillBlock = CreateTextBlock(fontFamily, fontSize, fontWeight, fill);
-                    _root.Children.Add(_fillBlock);
+                    Button = new GameButton(shape, backgroundBrushes, [_fillBlock]);
+                    _root.Children.Add(Button.Visual);
                 }
 
                 public Canvas Visual => _root;
@@ -2793,11 +2807,13 @@ namespace Monopoly5D
                     double height = size.Height + 2.0 * _verticalPadding;
                     _root.Width = width;
                     _root.Height = height;
-                    _background.Width = width;
-                    _background.Height = height;
-                    _background.CornerRadius = new CornerRadius(_cornerRadius);
-                    Canvas.SetLeft(_background, 0.0);
-                    Canvas.SetTop(_background, 0.0);
+                    Button.Visual.Width = width;
+                    Button.Visual.Height = height;
+                    if (Button.Visual is Canvas buttonCanvas && buttonCanvas.Children[0] is Rectangle shape)
+                    {
+                        shape.Width = width;
+                        shape.Height = height;
+                    }
 
                     Canvas.SetLeft(_fillBlock, _horizontalPadding);
                     Canvas.SetTop(_fillBlock, _verticalPadding);

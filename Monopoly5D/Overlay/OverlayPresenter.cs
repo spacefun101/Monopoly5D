@@ -18,6 +18,7 @@ namespace Monopoly5D
         private readonly Action<GameButton> _registerSelectableButton;
         private readonly Action<GameButton> _unregisterSelectableButton;
         private readonly Action<GameButton?> _setSelectedButton;
+        private readonly Func<bool> _shouldKeepHudHidden;
 
         private Grid? _overlayRoot;
         private UiOverlay? _activeOverlay;
@@ -30,7 +31,8 @@ namespace Monopoly5D
             bool usesLightBackgrounds,
             Action<GameButton> registerSelectableButton,
             Action<GameButton> unregisterSelectableButton,
-            Action<GameButton?> setSelectedButton)
+            Action<GameButton?> setSelectedButton,
+            Func<bool> shouldKeepHudHidden)
         {
             _mainWindow = mainWindow;
             _logoWhite = logoWhite;
@@ -39,6 +41,7 @@ namespace Monopoly5D
             _registerSelectableButton = registerSelectableButton;
             _unregisterSelectableButton = unregisterSelectableButton;
             _setSelectedButton = setSelectedButton;
+            _shouldKeepHudHidden = shouldKeepHudHidden;
         }
 
         public bool HasActiveOverlay => _activeOverlay != null;
@@ -194,8 +197,9 @@ namespace Monopoly5D
                 _mainWindow.Overlay.Children.Clear();
             }
 
-            _mainWindow.ScreenUi.Visibility = Visibility.Visible;
-            _mainWindow.ScreenUi.IsHitTestVisible = true;
+            bool showHud = !_shouldKeepHudHidden();
+            _mainWindow.ScreenUi.Visibility = showHud ? Visibility.Visible : Visibility.Collapsed;
+            _mainWindow.ScreenUi.IsHitTestVisible = showHud;
             _activeOverlay = null;
         }
 

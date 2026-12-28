@@ -84,6 +84,7 @@ namespace Monopoly5D.Trading
 
         public void EnactTrade()
         {
+            if (State.IsGameEnded) return;
             CheckAllValid();
             if (!TimelineValid)
             {
